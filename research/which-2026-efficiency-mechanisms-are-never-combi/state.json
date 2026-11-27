@@ -3,7 +3,7 @@
   "slug": "which-2026-efficiency-mechanisms-are-never-combi",
   "question": "Which 2026 efficiency mechanisms are never combined, and which untried pairings would benefit a small windowed byte-level model?",
   "createdAt": "2026-11-27T20:43:17.027Z",
-  "updatedAt": "2026-11-27T21:15:17.175Z",
+  "updatedAt": "2026-11-27T21:15:53.793Z",
   "stage": "verify",
   "gates": {
     "brief": {
@@ -276,6 +276,30 @@
       "type": "primary",
       "title": "MoH: Multi-Head Attention as Mixture-of-Head Attention",
       "published": "2024-10-15",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S25",
+      "url": "https://arxiv.org/abs/2512.20650",
+      "type": "primary",
+      "title": "Mixture of Attention Schemes (MoAS): Learning to Route Between MHA, GQA, and MQA",
+      "published": "2025-12-16",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S26",
+      "url": "https://arxiv.org/abs/2505.00315",
+      "type": "primary",
+      "title": "Mixture of Sparse Attention: Content-Based Learnable Sparse Attention via Expert-Choice Routing (MoSA)",
+      "published": "2025-05-01",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S27",
+      "url": "https://arxiv.org/abs/2404.15045",
+      "type": "primary",
+      "title": "Multi-Head Mixture-of-Experts",
+      "published": "2024-04-23",
       "retrieved": "2026-11-27"
     }
   ],
@@ -598,6 +622,39 @@
       "status": "supported",
       "quote": "we demonstrate that pre-trained multi-head attention models, such as LLaMA3-8B, can be further continue-tuned into our MoH models",
       "subquestion": "Q4"
+    },
+    {
+      "id": "C30",
+      "statement": "MoAS routes each token between MHA, GQA and MQA with a learned router, beating a static mixture on WikiText-2 (2.3074 versus 2.3093 validation loss).",
+      "sourceIds": [
+        "S25"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "dynamic routing (val loss 2.3074) outperforms a static mixture (2.3093)",
+      "subquestion": "Q2"
+    },
+    {
+      "id": "C31",
+      "statement": "MoSA uses expert-choice routing so each attention head selects k tokens, cutting per-head cost from O(T squared) to O(k squared + T), enabling more heads at the same budget; it outperforms the dense baseline with up to 27 percent better perplexity at identical compute and is faster in wall-clock despite no optimised kernel.",
+      "sourceIds": [
+        "S26"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "By selecting k tokens from a sequence of length T, MoSA reduces the computational complexity of each attention head from O(T^2) to O(k^2 + T) ... up to 27% better perplexity for an identical compute budget",
+      "subquestion": "Q2"
+    },
+    {
+      "id": "C32",
+      "statement": "Multi-Head Mixture-of-Experts splits attention heads into groups and routes them through experts, addressing low expert activation and coarse-grained specialisation.",
+      "sourceIds": [
+        "S27"
+      ],
+      "confidence": "medium",
+      "status": "supported",
+      "quote": "Multi-Head Mixture-of-Experts",
+      "subquestion": "Q2"
     }
   ],
   "gaps": [],
