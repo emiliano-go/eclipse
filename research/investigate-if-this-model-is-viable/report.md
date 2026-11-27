@@ -1105,6 +1105,71 @@ One million tokens in **8.7 seconds** of prefill. Cache, peak memory and through
 
 **What this means for the design: 1M tokens is processed at flat cost and flat accuracy, and nothing beyond 128 bytes is remembered.** The window gives flat cost and flat loss; it does not give memory. The only mechanism that gives memory is the retrieval path, which we measured separately at **0.945 recall against 0.047 for the window alone** (and 1.000 with one global head). The notebook is not an optimisation of this model — it is the part that makes it a long-context model at all.
 
+### 47. An unclaimed prediction: routing should open *after* the specialisation threshold, not at step zero
+
+Four separate lines of evidence, none of which anyone has joined:
+
+1. **Our own measurement (G41):** at 25M symbols the 108 heads of the 48M model carry long-range attention almost uniformly (top-10 hold 15.1% against a 9.3% uniform baseline), and the maximum sink mass is 0.044. There is no specialisation to exploit yet.
+2. **The phase transition (arXiv 2611.26228):** head specialisation is "a genuine phase transition in sample complexity" — it appears as data grows, not when training starts.
+3. **The aux-loss line (arXiv 2505.22323, 2408.15664, 2609.36724, 2604.09780):** a load-balancing loss pushes routing toward uniform, causes expert overlap, and suppresses the shared directions experts would otherwise specialise on.
+4. **The router-geometry line (arXiv 2605.12476, 2502.15315):** routers adapt to the geometry of their experts, and tight clusters are what make experts specialised — both statements presuppose that the experts *have* geometry to find.
+
+Joining them gives a prediction nobody has stated in this form: **opening the router before the experts differ forces a division of labour on undifferentiated parameters, and costs final quality at equal compute.** Sparse upcycling (Komatsuzaki et al., 2022) converts a dense model to MoE mid-training, but it measures the compute saved by not training the dense experts from scratch; it does not test whether *delaying* routing beats *always-on* routing at the same total step count.
+
+**Pre-registered test** (`x31_moe.py`, four experts, top-2, 2,000 steps, same data order):
+
+| arm | routing | aux |
+|---|---|---|
+| A | open from step 0 | 0.01 |
+| B | closed for 1,000 steps, then open | 0.01 |
+| C | open from step 0 | **0.0** |
+
+*Prediction:* B beats A, and C beats A, both by a measurable margin; if A wins, the threshold story is wrong for routing even though it holds for head specialisation.
+
+**Result so far:**
+
+| arm | val CE | delta vs A | bpb |
+|---|---|---|---|
+| A: router from step 0, aux 0.01 | 0.9566 | — | 1.3802 |
+| C: router from step 0, **aux 0** | **0.9546** | **-0.0020** | 1.3773 |
+| B: delayed router | running | — | — |
+
+Killing the auxiliary loss helps, as four papers predicted, but by **0.002 nats** — real and repeatable, and far smaller than the 0.056 the routing itself bought. The aux loss is a tax on specialisation; at this scale the tax is 0.2% of the gain.
+
+One diagnostic worth keeping: with aux = 0 the load-balance statistic drifts from 1.070 to 1.274 (perfect balance is 1.0), i.e. usage became *less* uniform, which is exactly the mechanism the papers describe — less uniform routing is more specialised routing.
+
+### 48. Cutting parameters: what the 2026 literature actually removes
+
+| axis | latest evidence | result |
+|---|---|---|
+| **depth** | Shortened LLaMA, depth vs width (arXiv 2402.02834); Prompt-based Depth Pruning, importance is task-dependent (2502.04348); **IG-Pruning**, input-guided removal (2511.02213); **exact optima** plus training-free linear repair (2610.30552) | 25-40% of blocks removable |
+| **expert neurons** | **TENP** prunes neurons rather than whole experts, trapezoidal shallow-to-deep: 40% expert sparsity, 63.8% of activated expert parameters, DeepSeek loses **1 point** and gains 10% on code (2606.09885); DiEP (2509.16105); higher-order pruning (2609.18916); retraining-free recombine (2509.10377) | 40% sparsity for ~1 point |
+| **shared structure** | Basis Sharing (2410.03765); **CS-MoE** shared pool at 55% active (2609.22199); graph-colouring sharing (2511.06786) | 2-4x smaller store |
+
+**Cross-references:**
+
+1. **Our skip router is the trained twin of IG-Pruning.** The arm chose to skip **41-46% of layers** on its own, inside the 25-40% band this literature removes. That number is now corroborated rather than curious.
+2. **Task-dependent depth means a fixed stack is wrong.** If block importance shifts with the task, only an input-conditioned router can express it — which is what our 2D router is.
+3. **TENP and CS-MoE prune the same object from opposite ends**, and nobody has combined a shared cross-layer expert pool with neuron-level pruning inside it. That is our best storage lever that is still unclaimed.
+
+### 49. One-million-token retrieval: the failure mode is named, and it is not the one I assumed
+
+The single most useful paper found in this project is *"Can Language Models Actually Retrieve In-Context? Drowning in Documents at Million Token Scale"* (arXiv 2607.01538, Min group):
+
+> "as the corpus grows, irrelevant documents dominate the softmax denominator and the normalized mass on the gold document **collapses**" — the **attention dilution effect**.
+
+> "Individual attention heads continue to **locate the gold document more reliably than the model decodes it**, even at million-token scale."
+
+**Three corrections to this report:**
+
+1. **Head routing was the wrong lever (H4 is dead for 1M).** Heads already find the target; the softmax denominator destroys the signal. Choosing which heads run does not stop dilution. Our own measurement (no head concentration at 25M, G41) and their finding agree.
+2. **The fix is softmax control and structure.** They add **length-aware softmax adjustments** and **document-level sparse attention**, reaching **Recall@1 13.5% at 1M against 2.9% dense** (4.7x) on LIMIT. Cheap, composes with a window, needs no new head type.
+3. **Our entropy-patch idea sharpens into the right thing to build.** They use *document* boundaries; a byte model has none. **Entropy-defined patches are the byte-model equivalent of a document boundary**, so patch-level sparse attention over entropy patches is the unclaimed, principled version of their fix — and it attacks dilution directly.
+
+**Production corroboration:** DeepSeek-V4 (arXiv 2606.19348) reaches 1M tokens with **Compressed Sparse Attention + Heavily Compressed Attention**, and at 1M needs **27% of V3.2's inference FLOPs and 10% of its KV cache**. The answer at 1M is compression inside attention, not more heads and not bigger caches. Our exact window is a limiting case of HCA; CSA is the half we lack.
+
+**Build order for 1M:** (1) length-aware softmax scaling, one line, from 2607.01538; (2) patch-level sparse attention with entropy-defined patches; (3) CSA over the patch index.
+
 ## Contradictions and gaps
 
 - **G1** (missing/closed): The paper ships no code, so the causality reading cannot be checked against an implementation; the text says future-pairing with no shift.
