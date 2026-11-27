@@ -163,6 +163,12 @@ Nobody has run sleep on a *windowed* model. The published versions consolidate i
 
 **X17. Gating removes the need for explicit attention sinks, which removes a special case from the window.** Streaming models add explicit sink tokens because "window attention collapses once the input length exceeds the cache size" (arXiv 2309.17453). Gated attention reports that a head-specific sigmoid "mitigates attention sink" as a side effect ([S12], C14). The join: **a gated window may not need sinks at all**, and if so, the streaming special case disappears — no reserved tokens, no fixed first-token policy, just a gate. Nobody has tested a gated window in a streaming setting.
 
+**X18. Our window forgets by clock; SCM forgets by value.** SCM's core complaint is that current systems "rely on truncating context windows... or tiered storage systems that lack consolidation and forgetting mechanisms", and it replaces truncation with "intentional value-based forgetting", reporting a 90.9% reduction in memory noise while keeping perfect recall over ten turns ([S18], C22). Our window *is* truncation by clock. The join: **evict by utility instead of recency** — score the entries in the window with the same router that already exists at every layer, and drop the ones that no head attends to. Nobody has replaced window recency with a learned eviction value at this scale.
+
+*Cheapest test:* keep the 128-entry window but before eviction, score each entry by the total attention mass it received over the last K tokens; evict the lowest-scoring quarter instead of the oldest quarter. Two lines, no new parameters.
+
+**X19. Recursive self-improvement is a memory question, not a sampling question.** SIM's finding is that an optimizer that records "the rationale, predicted and observed outcomes, and evaluation context" of each past edit beats one that only sees the current harness, by 2.36 points across ten paired runs ([arXiv 2611.18856]). That is the same claim as X14, one level up: **the record of what you tried is the thing that compounds**, and it must be structured by *problem*, not by time. Applied to our own project: the report already does this for us, and every experiment in it carries its predicted and observed outcome — which is precisely SIM's format.
+
 ## Contradictions and gaps
 
 - **Absence of a paper is weak evidence.** Five searches over 2025-2026 literature did not find per-head mechanism routing, but the field ships monthly and a missing hit is not a proof of novelty.

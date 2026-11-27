@@ -3,7 +3,7 @@
   "slug": "which-2026-efficiency-mechanisms-are-never-combi",
   "question": "Which 2026 efficiency mechanisms are never combined, and which untried pairings would benefit a small windowed byte-level model?",
   "createdAt": "2026-11-27T20:43:17.027Z",
-  "updatedAt": "2026-11-27T21:00:50.255Z",
+  "updatedAt": "2026-11-27T21:03:03.423Z",
   "stage": "verify",
   "gates": {
     "brief": {
@@ -53,7 +53,7 @@
       "minutes": 45
     },
     "used": {
-      "searches": 90,
+      "searches": 116,
       "pages": 3,
       "minutes": 0
     }
@@ -220,6 +220,14 @@
       "type": "primary",
       "title": "Hyper-Connections",
       "published": "2024-09-30",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S18",
+      "url": "https://arxiv.org/abs/2604.20943",
+      "type": "primary",
+      "title": "SCM: Sleep-Consolidated Memory with Algorithmic Forgetting for Large Language Models",
+      "published": "2026-04-22",
       "retrieved": "2026-11-27"
     }
   ],
@@ -453,6 +461,17 @@
       "confidence": "high",
       "status": "supported",
       "quote": "this shifts extra computation to sleep while preserving the latency of wake-time prediction",
+      "subquestion": "Q3"
+    },
+    {
+      "id": "C22",
+      "statement": "SCM combines limited-capacity working memory, importance tagging, offline sleep consolidation with distinct NREM and REM phases, value-based forgetting and a computational self-model, reporting perfect recall over ten-turn conversations while removing 90.9 percent of memory noise through adaptive forgetting.",
+      "sourceIds": [
+        "S18"
+      ],
+      "confidence": "medium",
+      "status": "supported",
+      "quote": "the prototype achieves perfect recall accuracy over ten-turn conversations while reducing memory noise by 90.9% through adaptive forgetting",
       "subquestion": "Q3"
     }
   ],
