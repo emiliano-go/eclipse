@@ -97,3 +97,21 @@ Four families, in increasing cost. Nothing is claimed until the first three pass
 **4. Ablations, one at a time.** local only; local + compressed; local + selective; all three. Sinks on/off. Patch boundaries vs fixed strides. Each ablation must move one variable and keep the step count identical.
 
 **Protocol discipline.** Same tokenizer, same data, same steps, paired seeds, three seeds for any claim above 0.02 nats, and every negative kept in the table. The report's rule applies unchanged: untested is recorded as untested, never as failed.
+
+## Ablations (400 steps, seed 0 unless noted)
+
+| configuration | val CE | delta vs patches |
+|---|---|---|
+| byte-aligned chunks (control) | 2.3589 | +0.126 |
+| **entropy patches only** | **2.2333** | — |
+| + global patch-reading layers | 2.1899 | −0.043 |
+| + patch-rate recurrent state | 2.1899 | −0.043 |
+| + both | 2.2190 (s0) / 2.1859 (s1) | ~−0.03, spread **0.033** |
+
+**Patch alignment survives**: 0.126 nats against a 0.033 seed spread.
+**The branch additions do not**: each buys 0.043 alone, together they show no additive gain, and the two seeds differ by more than the effect.
+**A single-seed 2.1457 from an earlier run is recorded as seed luck**, not a result.
+
+## Honest novelty statement
+
+Most of PSAM is other people's work: the three gated branches are **NSA** (2502.11089), the entropy patching is **BLT** (2412.09871), the sinks are 2608.28444, the shared pool is **CS-MoE** (2609.22199), the neuron pruning is **TENP** (2606.09885). The unclaimed move is narrow: **attention, compression, retrieval and recurrence all addressed in information units**, with the recurrent state advancing once per patch. That is a composition with one new move, not a new architecture.

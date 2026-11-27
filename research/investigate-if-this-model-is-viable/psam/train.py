@@ -62,16 +62,20 @@ def main():
     ap.add_argument("--layers", type=int, default=12)
     ap.add_argument("--d", type=int, default=256)
     ap.add_argument("--out", default="")
+    ap.add_argument("--global_every", type=int, default=4)
+    ap.add_argument("--no_state", action="store_true")
+    ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
     dev = "cuda"
-    torch.manual_seed(0)
-    np.random.seed(0)
+    torch.manual_seed(a.seed)
+    np.random.seed(a.seed)
 
     ent_model = EntropyModel("/data/ornith-byte/psam_trigram.npy")
     tr = TargetDataset("/data/ornith-byte/targets/train-full", seq_len=a.seq)
     va = TargetDataset("/data/ornith-byte/targets/val-full", seq_len=a.seq)
     model = PSAM(layers=a.layers, d=a.d, heads=4, max_len=4096, experts=4,
-                 hidden=a.d // 4).to(dev)
+                 hidden=a.d // 4, global_every=a.global_every,
+                 use_state=not a.no_state).to(dev)
     print(json.dumps({"mode": a.mode, "params": sum(p.numel() for p in model.parameters())}), flush=True)
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=0.01)
     t0 = time.time()
@@ -90,7 +94,9 @@ def main():
     model.eval()
     with torch.no_grad():
         ce, n = run_epoch(model, ent_model, va, range(16), dev, a.mode, a.max_len)
-    print(json.dumps({"mode": a.mode, "val_ce": round(ce, 4), "docs": n,
+    print(json.dumps({"mode": a.mode, "global_every": a.global_every,
+                      "state": not a.no_state, "seed": a.seed,
+                      "val_ce": round(ce, 4), "docs": n,
                       "params": sum(p.numel() for p in model.parameters()),
                       "secs": round(time.time() - t0, 1)}), flush=True)
     if a.out:
