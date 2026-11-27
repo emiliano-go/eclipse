@@ -3,7 +3,7 @@
   "slug": "which-2026-efficiency-mechanisms-are-never-combi",
   "question": "Which 2026 efficiency mechanisms are never combined, and which untried pairings would benefit a small windowed byte-level model?",
   "createdAt": "2026-11-27T20:43:17.027Z",
-  "updatedAt": "2026-11-27T20:43:53.637Z",
+  "updatedAt": "2026-11-27T20:46:48.234Z",
   "stage": "verify",
   "gates": {
     "brief": {
@@ -53,7 +53,7 @@
       "minutes": 45
     },
     "used": {
-      "searches": 12,
+      "searches": 26,
       "pages": 3,
       "minutes": 0
     }
@@ -164,6 +164,14 @@
       "type": "secondary",
       "title": "Recent Developments in LLM Architectures: KV Sharing, mHC, and more",
       "published": "2026-05-16",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S11",
+      "url": "https://arxiv.org/abs/2604.09780",
+      "type": "primary",
+      "title": "The Myth of Expert Specialization in MoEs: Why Routing Reflects Geometry, Not Necessarily Domain Expertise",
+      "published": "2026-04-10",
       "retrieved": "2026-11-27"
     }
   ],
@@ -288,6 +296,17 @@
       "status": "supported",
       "quote": "Per-layer query-head budgeting in Laguna, where full attention layers use 6 query heads per KV head",
       "subquestion": "Q2"
+    },
+    {
+      "id": "C12",
+      "statement": "Because MoE routers are linear maps, expert usage similarity is explained by hidden-state geometry rather than routing architecture, and load-balancing loss suppresses shared hidden-state directions, which may explain specialization collapse on small batches.",
+      "sourceIds": [
+        "S11"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "we prove that load-balancing loss suppresses shared hidden state directions to maintain routing diversity, which might provide a theoretical explanation for specialization collapse under less diverse data, e.g. small batch",
+      "subquestion": "Q3"
     }
   ],
   "gaps": [],
