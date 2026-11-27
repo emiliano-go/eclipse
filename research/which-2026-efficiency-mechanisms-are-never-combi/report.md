@@ -139,6 +139,16 @@ Each row takes one *mechanism* from one paper and one *finding* from another and
 
 **X10. Value residual as a substitute for the global head.** ResFormer adds a value-side residual so deep layers keep access to early token values, reaching equal loss with 16.11% fewer parameters and 20.3% less data ([S13], C15). Our global head exists to carry long-range information that the window loses. The join: **part of what the global head recovers may be recoverable from a value residual instead**, at O(1) per token rather than O(n). If so, the per-head routing and the value residual are substitutes, and the cheaper one wins.
 
+**X11. Our depth-mixing failure is explained by the identity-mapping result.** Hyper-Connections widened the residual stream and diversified connectivity "while yielding substantial performance gains", but the same diversification "compromises the identity mapping property intrinsic to the residual connection, which causes severe training instability and restricted scalability" ([S14], C16). Our DCA experiment did exactly this — replaced the clean residual sum with a learned mixture — and lost 0.024 nats at 6 layers and 0.030 at 12 ([report 29]). The join: **DCA is a hyper-connection without the manifold constraint**, so its failure is the known identity-mapping failure, not evidence that depth mixing is useless. mHC would be the correct retry, and nobody has run mHC at 12M parameters where the instability would show up fastest.
+
+*Cheapest test:* keep the residual identity and add a *gated* depth term (x = x + gate·Σ previous), initialised at zero, so the identity mapping is exact at step 0. That is the manifold constraint in its simplest form.
+
+**X12. Latent KV inside the window is the cache trick nobody has stacked.** MLA compresses the KV cache into a latent vector and, with DeepSeekMoE, cuts KV cache by **93.3%** and raises throughput **5.76x** ([S15], C17). Our window bounds cache by *time*; MLA bounds it by *rank*. The two are orthogonal: a windowed layer storing latent KV instead of raw KV multiplies the two savings. Nobody has measured windowed attention with latent KV at small scale, and the combination is nearly free to test — the projection is two small matrices.
+
+*Cheapest test:* in the 12-layer windowed model, replace per-layer K/V with a rank-32 latent, measure CE and KV bytes. Prediction: KV falls by another order of magnitude for a small CE cost, because the window already limits how much history must be represented.
+
+**X13. MLA is a linear state with a different name, which makes X3 testable.** MLA's latent is a compressed summary of the past, exactly like a linear-attention state, and HOLA's result is that an exact cache read *inside the same softmax* as that state beats either alone ([S8], C9). Reading X3, X12 and HOLA together: **a latent KV cache plus a small exact window, both read in one softmax, is the cheapest complete memory** — compressed for reach, exact for recall, and bounded on both axes.
+
 ## Contradictions and gaps
 
 - **Absence of a paper is weak evidence.** Five searches over 2025-2026 literature did not find per-head mechanism routing, but the field ships monthly and a missing hit is not a proof of novelty.

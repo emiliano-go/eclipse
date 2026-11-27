@@ -3,7 +3,7 @@
   "slug": "which-2026-efficiency-mechanisms-are-never-combi",
   "question": "Which 2026 efficiency mechanisms are never combined, and which untried pairings would benefit a small windowed byte-level model?",
   "createdAt": "2026-11-27T20:43:17.027Z",
-  "updatedAt": "2026-11-27T20:57:11.273Z",
+  "updatedAt": "2026-11-27T20:57:44.078Z",
   "stage": "verify",
   "gates": {
     "brief": {
@@ -53,7 +53,7 @@
       "minutes": 45
     },
     "used": {
-      "searches": 44,
+      "searches": 66,
       "pages": 3,
       "minutes": 0
     }
@@ -188,6 +188,22 @@
       "type": "primary",
       "title": "Value Residual Learning (ResFormer / SVFormer)",
       "published": "2024-10-23",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S14",
+      "url": "https://arxiv.org/abs/2512.24880",
+      "type": "primary",
+      "title": "mHC: Manifold-Constrained Hyper-Connections",
+      "published": "2025-12",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S15",
+      "url": "https://arxiv.org/abs/2405.04434",
+      "type": "primary",
+      "title": "DeepSeek-V2: Multi-head Latent Attention and DeepSeekMoE",
+      "published": "2024-05-07",
       "retrieved": "2026-11-27"
     }
   ],
@@ -356,6 +372,39 @@
       "status": "supported",
       "quote": "ResFormer achieves equivalent validation loss with 16.11% fewer model parameters and 20.3% less training data compared to Transformer ... SVFormer reduces KV cache size by nearly half with only a small performance penalty",
       "subquestion": "Q2"
+    },
+    {
+      "id": "C16",
+      "statement": "Hyper-Connections expand the residual stream but compromise the identity-mapping property of the residual connection, causing severe training instability and restricted scalability, which mHC restores by projecting onto a manifold.",
+      "sourceIds": [
+        "S14"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "this diversification fundamentally compromises the identity mapping property intrinsic to the residual connection, which causes severe training instability and restricted scalability",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C17",
+      "statement": "Multi-head Latent Attention compresses the KV cache into a latent vector, and together with DeepSeekMoE cuts training cost 42.5 percent and KV cache 93.3 percent while raising generation throughput 5.76 times.",
+      "sourceIds": [
+        "S15"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "saves 42.5% of training costs, reduces the KV cache by 93.3%, and boosts the maximum generation throughput to 5.76 times",
+      "subquestion": "Q2"
+    },
+    {
+      "id": "C18",
+      "statement": "ResFormer-style value residuals and Hyper-Connections are both attempts to fix information flow through depth, and both report instability when the residual identity mapping is disturbed.",
+      "sourceIds": [
+        "S14"
+      ],
+      "confidence": "medium",
+      "status": "supported",
+      "quote": "yielding substantial performance gains, this diversification fundamentally compromises the identity mapping property",
+      "subquestion": "Q1"
     }
   ],
   "gaps": [],
