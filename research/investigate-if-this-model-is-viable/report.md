@@ -816,6 +816,39 @@ The question asked was whether a model that writes its own pages into its own no
 
 **The precise answer to "wouldn't that make it self-improving":** writing pages gives experience; only consolidation turns experience into skill. A model that writes more notes without a sleep phase grows a longer diary and hits the ceiling the memo paper proves.
 
+### 36. The sleep cycle, measured: replay plus self-written notes preserves learning
+
+Protocol, both arms spending identical gradient steps: train 400 steps on domain A (mixed natural text), a night of 200 steps, then 400 steps on domain B (C++). The sleep arm spends the night on replay of A plus 512 bytes the model generated itself; the control spends the same 200 steps on B, so this is sleep versus no-sleep at equal compute.
+
+| arm | A after day 1 | A after night | A after day 2 | B after day 2 |
+|---|---|---|---|---|
+| sleep (replay + own notes) | 1.9696 | 1.8853 | **1.1323** | 0.0027 |
+| control (night spent on B) | 1.9696 | — | 1.5419 | 0.0017 |
+
+**The sleeping model ends with domain A 0.41 nats better** (1.1323 versus 1.5419) while learning B equally well, which is the direction the literature predicts: self-generated samples "serve as effective replay data, nearly eliminating forgetting" (arXiv 2605.26097, which pretrains 6M-parameter models — our scale).
+
+Two honest limits. First, **neither arm shows forgetting**: A's loss falls in both arms, because after 400 steps the model is still far from converged on A (1.97 nats) and continues to improve even while training on B. What is measured is therefore *retention during ongoing learning*, not catastrophic forgetting. Second, domain B is trivially learned in both arms (0.0027 and 0.0017) — 1,000 windows of C++ are memorised, not generalised — so the B side of the table carries no signal.
+
+What survives as evidence: a night of replay plus self-generated notes left the model **substantially better on the earlier domain at equal compute**, single seed, two domains. The stronger test needs a model first trained to convergence on A and a B that is not memorisable in 400 steps.
+
+### 37. Training-speed survey: where our 9 percent MFU actually goes
+
+The model trains at roughly **3.5 TFLOPS effective**, about 9 percent of the 3070's peak. The best documented case of fixing exactly this is Databricks' Qwen 3.8 27B fine-tune, cut **6x (7 h 44 min to 1 h 17 min)** *while GPU utilisation already read 98 percent*. Their per-step profile shows why the headline utilisation lies: 1.7 million CPU-side operations costing 14.4 s, and 269,448 GPU operations costing 10.3 s, dominated by elementwise adds, multiplies and copies rather than matrix multiplies.
+
+Their ordering of fixes matters for us: **fuse first, compile second.** In their words, "while torch.compile might work, it will take a long time to run. So reducing the raw number of ops with manually fused kernels is a good first step. Also, well-known fusions such as Flash Attention aren't something torch.compile by itself would find."
+
+Our own profile has the same shape for a different reason: the tiled attention launches **16 tiles x 12 layers = 192 separate SDPA calls per forward pass**, each on a 64x128 attention problem far too small to fill the GPU. Ranked by expected gain at our size:
+
+1. **Train with dense SDPA below ~2k tokens.** We measured tiled at parity or slightly *worse* than dense at 512-1024 tokens (85.5k versus 91.8k tok/s at 512; 89.4k versus 87.0k at 1024), so at short context the tiling buys nothing and costs 192 kernel launches. Dense is one fused kernel.
+2. **torch.compile the block**, which is exactly the case where it pays — "a model made of many small operations gains more than one dominated by large matmuls".
+3. **bf16 autocast**, standard and untested locally.
+4. **Fill the GPU**: batch 8 x 1024 is a small step; larger batches amortise launch overhead.
+5. **FP8** only on Hopper and later; not available on this card.
+
+Against the earlier literature: Muon + Hyperball gives 20-30 percent token-equivalent speedup (arXiv 2606.16899) and MuonGS about 15 percent (arXiv 2610.37647), but those are *sample-efficiency* gains, not throughput gains, and they stack on top of kernel work rather than replacing it.
+
+**Prediction to test next:** dense SDPA plus torch.compile plus bf16 should move training throughput on this card by **2-3x**, which would cut the 60M-parameter home run from 43 hours to roughly 15-20.
+
 ## Contradictions and gaps
 
 - **G1** (missing/closed): The paper ships no code, so the causality reading cannot be checked against an implementation; the text says future-pairing with no shift.
@@ -825,6 +858,8 @@ The question asked was whether a model that writes its own pages into its own no
 - **G5** (missing/closed): Whether Plücker keys beat cosine on trained states was unknown; closed by E0 with the numbers in §7.
 - **G21** (closed, positive): The architecture reaches accuracy parity — local attention plus a 24-key cosine-retrieved cache scores 1.000 against full attention's 1.000 and local-only 0.047, at identical parameter count (§23).
 - **G22** (closed, refuted on this stack): The efficiency claim fails in §24 — flex-window is 2x slower than dense and OOMs at 2,048, kNN is 4.4x slower and OOMs at 1,024. Causes: dense SDPA uses a fused FlashAttention kernel while flex does not, and the retrieval path allocates per-head gathers. Needs ANN pre-pass and a fused windowed kernel.
+- **G35** (open, positive-but-thin): Sleep cycle at 12.7M — replay plus self-generated notes leaves domain A at 1.1323 CE against 1.5419 for the control while learning B equally well. No true forgetting occurred (both arms improved on A), B was memorised rather than learned, single seed. Direction matches arXiv 2605.26097 at 6M parameters.
+- **G34** (open): Training throughput is 3.5 TFLOPS effective (~9% MFU). Databricks' Qwen case shows a 6x win from fusion-first optimisations at 98% reported utilisation; our tiled path launches 192 SDPA calls per forward. Dense-SDPA-at-short-context + torch.compile + bf16 predicts 2-3x. Untested locally.
 - **G33** (closed, negative): Budget-matched looping at 12.7M — 8 stored blocks with the middle 4 looped twice reaches 1.0923 CE at the same 12 passes where the plain 12-block model reaches 1.0127, and the equal-parameter version reaches 1.0313 at +33% compute. Looping loses both ways; only the widened-block variant from SMELT is untested.
 - **G32** (open, mis-specified): Looping the middle 4 of 12 layers cost +0.019 CE and +33% compute at 12.7M, but the looped arm was not budget-matched (SMELT requires equal parameters/FLOPs/KV). The claim that looping helps is therefore untested here, not refuted.
 - **G31** (closed, positive): Serving measured with a KV cache — at 8,192 context the windowed decoder uses 65x less KV memory (195 to 3.0 MiB) and decodes 9.7x faster (12.3 to 119 tok/s), and its 32,768 row is identical to 8k because the cache is bounded by 2W. Batch 1, Python decode loop; full-attention 32k projected.
