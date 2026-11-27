@@ -3,7 +3,7 @@
   "slug": "which-2026-efficiency-mechanisms-are-never-combi",
   "question": "Which 2026 efficiency mechanisms are never combined, and which untried pairings would benefit a small windowed byte-level model?",
   "createdAt": "2026-11-27T20:43:17.027Z",
-  "updatedAt": "2026-11-27T20:46:48.234Z",
+  "updatedAt": "2026-11-27T20:57:11.273Z",
   "stage": "verify",
   "gates": {
     "brief": {
@@ -53,7 +53,7 @@
       "minutes": 45
     },
     "used": {
-      "searches": 26,
+      "searches": 44,
       "pages": 3,
       "minutes": 0
     }
@@ -172,6 +172,22 @@
       "type": "primary",
       "title": "The Myth of Expert Specialization in MoEs: Why Routing Reflects Geometry, Not Necessarily Domain Expertise",
       "published": "2026-04-10",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S12",
+      "url": "https://arxiv.org/abs/2505.06708",
+      "type": "primary",
+      "title": "Gated Attention for Large Language Models: Non-linearity, Sparsity, and Attention-Sink-Free",
+      "published": "2025-05-10",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S13",
+      "url": "https://arxiv.org/abs/2410.17897",
+      "type": "primary",
+      "title": "Value Residual Learning (ResFormer / SVFormer)",
+      "published": "2024-10-23",
       "retrieved": "2026-11-27"
     }
   ],
@@ -307,6 +323,39 @@
       "status": "supported",
       "quote": "we prove that load-balancing loss suppresses shared hidden state directions to maintain routing diversity, which might provide a theoretical explanation for specialization collapse under less diverse data, e.g. small batch",
       "subquestion": "Q3"
+    },
+    {
+      "id": "C13",
+      "statement": "A head-specific sigmoid gate applied after scaled dot-product attention consistently improves 15B MoE and 1.7B dense models, improves training stability, tolerates larger learning rates, and mitigates the attention sink.",
+      "sourceIds": [
+        "S12"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "applying a head-specific sigmoid gate after the Scaled Dot-Product Attention (SDPA) - consistently improves performance. This modification also enhances training stability, tolerates larger learning rates, and improves scaling properties",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C14",
+      "statement": "Sparse query-dependent gating on the attention output mitigates attention sink formation and improves long-context extrapolation.",
+      "sourceIds": [
+        "S12"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "we find this sparse gating mechanism mitigates 'attention sink' and enhances long-context extrapolation performance",
+      "subquestion": "Q2"
+    },
+    {
+      "id": "C15",
+      "statement": "Value residual connections reach equivalent validation loss with 16.11 percent fewer parameters and 20.3 percent less training data than a standard Transformer, and a variant sharing the first layer's value embedding nearly halves KV cache.",
+      "sourceIds": [
+        "S13"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "ResFormer achieves equivalent validation loss with 16.11% fewer model parameters and 20.3% less training data compared to Transformer ... SVFormer reduces KV cache size by nearly half with only a small performance penalty",
+      "subquestion": "Q2"
     }
   ],
   "gaps": [],

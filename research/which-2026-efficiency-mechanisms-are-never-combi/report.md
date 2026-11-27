@@ -129,6 +129,16 @@ Each row takes one *mechanism* from one paper and one *finding* from another and
 
 **X7. Looping is only viable after the kernel work.** SMELT's budget matching assumes a fixed per-layer cost. Our tiled layers already launch 192 kernels per forward; looping the middle doubles that. The join: **measure looping under the fusion-first configuration**, because a 4.5x kernel win and a 33% loop cost are the same currency. The earlier loop experiments ([report 33-34]) were run before bf16 and compile, so their absolute costs are 3x pessimistic; the *relative* conclusion (looping lost) is unaffected, but the viable-loop window may widen.
 
+**X8. Gating is the cheaper fix for the same disease as the full-attention repair.** Gated attention puts a head-specific sigmoid after SDPA and reports three effects at once: better quality ([S12], C13), tolerance of larger learning rates, and **mitigation of the attention sink**, improving long-context extrapolation ([S12], C14). Two other papers in this report describe that same sink from opposite ends: SMELT says the second loop pass works by "reducing the attention sink and redirecting mass", and the blind-head paper says miss-prone heads forfeit the needle to a dilute summary ([S6], C7). The join: **if a blind head is a sink head, a sigmoid gate fixes the cause for a fraction of the cost of a full-attention head** — and it stacks with the larger-learning-rate benefit, which is a training-speed win on top of a quality win.
+
+*Cheapest test:* add a head-specific sigmoid gate to the current 12-layer windowed model, measure CE at two learning rates and the recall task. Prediction: CE at or below 1.0127, recall rising above 0.047 without any global head, and a maximum stable LR at least 2x higher.
+
+**X9. Value sharing collapses the window cache twelvefold.** SVFormer shares the first layer's value embedding across all layers and roughly halves KV cache with a small penalty (arXiv 2410.17897, [S13], C15). In a **windowed** model the effect compounds: if every layer reads the same value buffer, twelve separate window caches become **one**, so KV drops by roughly 12x on top of the window's own saving. Nobody has combined sliding windows with value sharing — the SVFormer paper predates the current window revival and the window literature predates it.
+
+*Cheapest test:* share V across layers in the 12-layer windowed model, measure CE and memory. If the penalty is the small one SVFormer reports, our KV advantage moves from 33x to several hundred.
+
+**X10. Value residual as a substitute for the global head.** ResFormer adds a value-side residual so deep layers keep access to early token values, reaching equal loss with 16.11% fewer parameters and 20.3% less data ([S13], C15). Our global head exists to carry long-range information that the window loses. The join: **part of what the global head recovers may be recoverable from a value residual instead**, at O(1) per token rather than O(n). If so, the per-head routing and the value residual are substitutes, and the cheaper one wins.
+
 ## Contradictions and gaps
 
 - **Absence of a paper is weak evidence.** Five searches over 2025-2026 literature did not find per-head mechanism routing, but the field ships monthly and a missing hit is not a proof of novelty.
