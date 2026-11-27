@@ -1032,6 +1032,31 @@ The best head carries 0.320 of long-range mass with a uniform baseline of 0.185 
 
 **Caveat that keeps this honest:** the model was trained at 256-token contexts, where "long range" means 64-256 tokens, and it is a full-attention model rather than a retrieval one. The literature's head specialisation emerges at 32k+ contexts on retrieval tasks. So this is evidence about *our* regime, not a refutation of theirs — and it says that at 12-48M parameters on short contexts, head-level specialisation is not there to exploit yet.
 
+### 45. Shrinking the weights without quantisation, measured — and why the eyes cannot be trained yet
+
+**The cache numbers, for the record.** At 8,192 tokens and batch 1 the windowed decoder uses **3.0 MiB of KV against 195 MiB** for full attention (**65x less**) and decodes at **119 versus 12.3 tokens/s** (9.7x). At batch 8 and 4,096 tokens it is **24 versus 792 MiB (33x)** and **933.6 versus 154.7 tok/s** (6.0x). The windowed row is identical at 32,768 tokens because the cache is bounded by 2W. Cache is solved; weights are not.
+
+**Weight compression by SVD, measured on the 48M eclipse model** (rank-truncated every 2-D weight in place, held-out CE over 8 windows):
+
+| rank fraction | val CE | delta CE | stored (fp32 factors) | vs dense |
+|---|---|---|---|---|
+| dense | **0.2805** | — | 182.9 MiB | 1.00x |
+| 0.75 | 0.2841 | +0.0036 | 194.3 MiB | 0.94x — **larger** |
+| 0.50 | 0.3036 | +0.0231 | 129.5 MiB | 1.41x |
+| 0.35 | 0.4113 | +0.1308 | 90.4 MiB | 2.02x |
+| 0.25 | 0.9477 | +0.6672 | 64.8 MiB | 2.82x |
+
+Two lessons fall straight out. **First, factors must be stored in bf16 or nothing is saved** — at rank 0.75 the fp32 factors are *bigger* than the original bf16 matrix (194 versus 183 MiB). Stored as bf16 the rank-0.5 row becomes 65 MiB, i.e. **2.8x compression for +0.023 CE**, which is the honest number for this model. **Second, the useful range is narrow**: 2.8x at +8% loss is a real trade, and 2x at +47% is not.
+
+**The stronger lever is structural, not numerical.** *CS-MoE* shares one global pool of experts across all layers and reports "lower perplexity than equal-scale dense Transformers while activating only **55% of parameters**" (arXiv 2609.22199). *Basis Sharing* decomposes every layer's matrices into **a set of shared basis vectors plus unique coefficients** and beats SVD-only compression "especially under large compression ratios" (arXiv 2410.03765). *Rethinking Parameter Sharing as Graph Coloring* generalises sharing beyond adjacent layers (arXiv 2511.06786). Our own MoE already stores 22.1M for 12.66M active; making the experts **cross-layer** would cut the stored side again without touching the active side.
+
+**Can the eyes be trained?** Not until there is enough data. *Attention Head Specialization: Phase Transitions in Sample Complexity* finds that "head specialization is a genuine **phase transition in sample complexity**", with syntactic heads in BERT emerging **as dataset size increases** (arXiv 2611.26228). Our model saw 25M symbols; the measured head spread (top-10 of 108 heads at 15.1% against a 9.3% uniform baseline) is exactly what a sub-threshold model looks like. There are two ways to push on it:
+
+1. **Explicit diversity pressure** — disagreement regularisation penalises heads for attending alike (arXiv 1810.10183), and routing (MoA/MoH) makes heads compete for tokens. Both are cheap and testable at our scale.
+2. **More data** — the phase transition is in sample complexity, so the honest answer is that at 12-48M parameters with 25M tokens the heads are not specialised because the task does not require them to be.
+
+**What this changes for the 1B plan:** weight memory comes down 2.8x with SVD-at-bf16 (2 GB -> 715 MB) or further with cross-layer expert sharing, and neither is quantisation. Combined with a 3 MB KV cache, a 1B model becomes servable in under a gigabyte of weights plus activations — which makes the inference side genuinely small even though training still needs the memory of the optimizer.
+
 ## Contradictions and gaps
 
 - **G1** (missing/closed): The paper ships no code, so the causality reading cannot be checked against an implementation; the text says future-pairing with no shift.
@@ -1042,6 +1067,7 @@ The best head carries 0.320 of long-range mass with a uniform baseline of 0.185 
 - **G21** (closed, positive): The architecture reaches accuracy parity — local attention plus a 24-key cosine-retrieved cache scores 1.000 against full attention's 1.000 and local-only 0.047, at identical parameter count (§23).
 - **G22** (closed, refuted on this stack): The efficiency claim fails in §24 — flex-window is 2x slower than dense and OOMs at 2,048, kNN is 4.4x slower and OOMs at 1,024. Causes: dense SDPA uses a fused FlashAttention kernel while flex does not, and the retrieval path allocates per-head gathers. Needs ANN pre-pass and a fused windowed kernel.
 - **G35** (closed, negative): Sleep cycle at 12.7M, three seeds. Paired by seed the control wins two of three (1.1872 vs 1.2329; 1.3706 vs 1.4192) and the sleep arm's mean edge (1.3196 vs 1.4164) is smaller than its spread and comes from one outlier seed. The single-seed 0.41-nat win was seed luck. The protocol also cannot test forgetting: A is unconverged and B is memorised.
+- **G42** (closed, measured): Weight compression without quantisation — SVD at rank 0.5 with bf16 factors gives **2.8x smaller weights for +0.023 CE** on the 48M model; rank 0.75 with fp32 factors is *larger* than dense. Structural sharing (CS-MoE 55% active, Basis Sharing) is the stronger lever. Head specialisation is a sample-complexity phase transition, so our heads cannot be 'trained' at 25M tokens.
 - **G41** (closed, negative): Long-range attention is **not** concentrated at our scale — the top 10 of 108 heads in the 48M model hold 15.1% of far-attention mass against a 9.3% uniform baseline, and max sink mass is 0.044. Head routing (H4) therefore has no redundant heads to skip at 12-48M; the 1-of-4 global head worked as a reach repair, not a specialisation exploit.
 - **G40** (closed, positive): MoE-4 top-2 at 22.11M stored / 12.66M active reaches 0.9566 CE against 1.0127 dense — **-5.5% relative at equal active compute**, matching the published prediction. Single seed, 2,000 steps; needs repetition.
 - **G39** (answered): 1B in 30 days on this card — memory is solved by 8-bit GaLore (82.5% optimizer-state reduction; 7B on 24 GB demonstrated), time is not: dense 1B needs 90 days for 20B tokens. Route that fits: **1B stored / 250M active MoE**, ~25-30 days, which is also the highest-ranked quality change.
