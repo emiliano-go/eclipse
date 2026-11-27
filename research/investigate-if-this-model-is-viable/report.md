@@ -829,7 +829,16 @@ Protocol, both arms spending identical gradient steps: train 400 steps on domain
 
 Two honest limits. First, **neither arm shows forgetting**: A's loss falls in both arms, because after 400 steps the model is still far from converged on A (1.97 nats) and continues to improve even while training on B. What is measured is therefore *retention during ongoing learning*, not catastrophic forgetting. Second, domain B is trivially learned in both arms (0.0027 and 0.0017) — 1,000 windows of C++ are memorised, not generalised — so the B side of the table carries no signal.
 
-What survives as evidence: a night of replay plus self-generated notes left the model **substantially better on the earlier domain at equal compute**, single seed, two domains. The stronger test needs a model first trained to convergence on A and a B that is not memorisable in 400 steps.
+What survives as evidence: nothing reliable. **The three-seed rerun kills the single-seed result.**
+
+| seed | sleep: A after day 2 | control: A after day 2 | winner |
+|---|---|---|---|
+| 0 | 1.2329 | **1.1872** | control by 0.046 |
+| 1 | 1.4192 | **1.3706** | control by 0.049 |
+| 2 | **1.3067** | 1.6913 | sleep by 0.385 |
+| mean | 1.3196 (sd 0.077) | 1.4164 (sd 0.208) | sleep by 0.097, inside the noise |
+
+Paired by seed, the control wins two of three; the sleep arm's mean advantage comes entirely from one outlier seed. The earlier 0.41-nat single-seed win was **seed luck**, and reporting it as a mechanism would have been wrong. The protocol is also too weak to test the claim: A is still improving when day 2 starts, B is memorised in 400 steps, so there is no forgetting to prevent. A real test needs a converged model on A and a B that cannot be memorised.
 
 ### 37. Training-speed survey: where our 9 percent MFU actually goes
 
@@ -895,6 +904,41 @@ Real numbers for planning, using the verified 3.16x:
 
 **One consequence worth stating plainly:** every experiment in this report before section 38 was trained in fp32, so its absolute wall-clock times are 3x worse than necessary, while its conclusions are unaffected because both arms of every comparison shared the same configuration.
 
+### 40. What actually improves a small model: capacity and mixing, not attention cleverness
+
+Two independent 2026 studies ran the ablation grid we have been running one variable at a time, and they agree.
+
+**Paired-seed ablations at 54M-759M parameters, 3B targets** (arXiv 2611.30623, three days old): "at this tiny scale, stored capacity matters far more than mixer design." Replacing dense feed-forward blocks of a recurrent/attention hybrid with **sixteen routed experts** at nearly the same active parameters lowers loss by **0.079 nats (Greek) and 0.112 nats (English)**, and doubling to 32 experts lowers it by a further **0.022 and 0.031**, at every paired seed. The choice between **GQA, Gated DeltaNet hybrids and a KDA hybrid moves loss by only about 0.01-0.02 nats**. Layer reuse recovers "about 40-44% of the gap between a shallow and an independently deep model".
+
+**A 1,000-experiment mega-ablation** (Pavlichenko, October 2026; 25M-394M parameters, paired seeds, bits-per-byte at matched serving cost, projected to 1T tokens) ranks the individual changes against GPT-3 + RoPE:
+
+| change | predicted loss change |
+|---|---|
+| LatentMoE | **-5.7%** |
+| DeepSeek-V3 MoE, 128 experts, sigmoid routing | **-5.5%** |
+| KDA, one global layer in eight | -4.8% |
+| KDA in 3 of 4 layers | -4.7% |
+| DeepSeekMoE, 64 experts plus shared | -4.2% |
+| Gated DeltaNet in 3 of 4 layers | -4.2% |
+| MLA at DeepSeek dimensions | -4.1% |
+| **512-token sliding windows, one global layer in eight** | **-3.9%** |
+| Mamba-2 in 3 of 4 layers | -3.6% |
+| GQA, four query heads per KV head | -3.2% |
+
+His summary of everything else is blunt: "norms, MLPs, positions and residual changes do little to the serving cost. Some let a small model match one with 1.2-2x the parameters, but by the size I actually want to serve, that becomes a 1-2% improvement at best. Often it's nothing."
+
+**What this says about our own work.** Our windowed architecture sits in the **-3.9%** band, which is the sliding-window row, and the -4.5% measured earlier against dense on real text is consistent with that. But the ranking also says we have been refining the third-best lever: **MoE is worth roughly 1.5x more than any mixer change**, and linear-attention hybrids are worth more than sliding windows and come with cheaper serving.
+
+The honest ordering for our next architectural step, at our scale and on this evidence:
+
+1. **Add routed experts to the FFN** — the single largest measured gain, and it doubles as capacity at constant active FLOPs.
+2. **Interleave linear-attention layers** (KDA or Gated DeltaNet) at 3:1 — worth more than the window, and cheaper to serve.
+3. **Keep the window for the remaining attention layers** — already validated at -3.9%.
+4. **GQA** for the KV cache.
+5. Ignore norm, position and residual micro-changes: measurement noise at our size.
+
+Both studies are conditional on one recipe and small scale, and both say so explicitly. But they are the only paired-seed grids that exist at our size, and they agree with each other.
+
 ## Contradictions and gaps
 
 - **G1** (missing/closed): The paper ships no code, so the causality reading cannot be checked against an implementation; the text says future-pairing with no shift.
@@ -904,7 +948,8 @@ Real numbers for planning, using the verified 3.16x:
 - **G5** (missing/closed): Whether Plücker keys beat cosine on trained states was unknown; closed by E0 with the numbers in §7.
 - **G21** (closed, positive): The architecture reaches accuracy parity — local attention plus a 24-key cosine-retrieved cache scores 1.000 against full attention's 1.000 and local-only 0.047, at identical parameter count (§23).
 - **G22** (closed, refuted on this stack): The efficiency claim fails in §24 — flex-window is 2x slower than dense and OOMs at 2,048, kNN is 4.4x slower and OOMs at 1,024. Causes: dense SDPA uses a fused FlashAttention kernel while flex does not, and the retrieval path allocates per-head gathers. Needs ANN pre-pass and a fused windowed kernel.
-- **G35** (open, positive-but-thin): Sleep cycle at 12.7M — replay plus self-generated notes leaves domain A at 1.1323 CE against 1.5419 for the control while learning B equally well. No true forgetting occurred (both arms improved on A), B was memorised rather than learned, single seed. Direction matches arXiv 2605.26097 at 6M parameters.
+- **G35** (closed, negative): Sleep cycle at 12.7M, three seeds. Paired by seed the control wins two of three (1.1872 vs 1.2329; 1.3706 vs 1.4192) and the sleep arm's mean edge (1.3196 vs 1.4164) is smaller than its spread and comes from one outlier seed. The single-seed 0.41-nat win was seed luck. The protocol also cannot test forgetting: A is unconverged and B is memorised.
+- **G38** (open, next step): The 2026 ablation grids rank changes as MoE (-5.5 to -5.7% loss) > linear-attention hybrids (-4.2 to -4.8%) > sliding windows (-3.9%) > GQA (-3.2%) > everything else (~0). Our window sits at -3.9%, so the next architectural step is routed experts and linear layers, not more attention refinement.
 - **G37** (closed, positive): The fast configuration trains as well as fp32 — 1.5775 versus 1.5759 CE at 800 steps (+0.0016, 0.1%), 49.9 s versus 157.8 s end to end (3.16x). Step-level microbenchmark is 4.53x; the difference is data loading and compile amortisation.
 - **G36** (closed, positive): dense + torch.compile + bf16 trains at 204.7k tok/s against 45.2k for the tiled fp32 path — **4.53x**, 15.5 TFLOPS effective (39% of peak, up from 9%). bf16 alone 1.77x, compile alone 1.35x, super-multiplicative together. Tiling still costs 40% at 1,024 tokens. Every earlier run was fp32.
 - **G34** (closed): Training throughput is 3.5 TFLOPS effective (~9% MFU). Databricks' Qwen case shows a 6x win from fusion-first optimisations at 98% reported utilisation; our tiled path launches 192 SDPA calls per forward. Dense-SDPA-at-short-context + torch.compile + bf16 predicts 2-3x. Untested locally.

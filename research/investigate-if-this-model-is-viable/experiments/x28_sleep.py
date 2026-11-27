@@ -26,7 +26,7 @@ import torch.nn.functional as F
 sys.path.insert(0, "/home/eclipse/Documents/GitHub/eclipse/src")
 sys.path.insert(0, "experiments")
 from byte_agent.shards import TargetDataset  # noqa: E402
-from x27_loop import LoopLM  # noqa: E402
+from x29_speed import LM  # noqa: E402
 
 D, LAYERS = 256, 12
 
@@ -39,23 +39,26 @@ def batch(ds, idx, dev, seq=512):
     return torch.stack(S).to(dev), torch.stack(N).to(dev)
 
 
-def ce_of(model, ds, dev, n=16):
+def ce_of(model, ds, dev, n=16, fast=False):
     model.eval()
     vals = []
     with torch.no_grad():
         for i in range(0, min(n, len(ds)), 4):
             X, Y = batch(ds, range(i, min(i + 4, n)), dev)
-            lg = model(X)
+            with torch.autocast("cuda", dtype=torch.bfloat16, enabled=fast):
+                lg = model(X)
+            lg = lg.float()
             vals.append(float(F.cross_entropy(lg.reshape(-1, 260), Y.reshape(-1))))
     model.train()
     return float(np.mean(vals))
 
 
-def train_steps(model, opt, ds, steps, rng, dev, bs=8, seq=512):
+def train_steps(model, opt, ds, steps, rng, dev, bs=8, seq=512, fast=False):
     for _ in range(steps):
         X, Y = batch(ds, rng.integers(0, len(ds), bs), dev, seq)
-        lg = model(X)
-        loss = F.cross_entropy(lg.reshape(-1, 260), Y.reshape(-1))
+        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=fast):
+            lg = model(X)
+            loss = F.cross_entropy(lg.float().reshape(-1, 260), Y.reshape(-1))
         opt.zero_grad(); loss.backward(); opt.step()
     return model
 
@@ -73,19 +76,18 @@ def generate_notes(model, prompt, dev, n_bytes=512):
     return out[:, prompt.shape[1]:]
 
 
-def run(arm, steps_a, steps_n, steps_b, dev, seed=0):
+def run(arm, steps_a, steps_n, steps_b, dev, seed=0, fast=False):
     torch.manual_seed(seed); rng = np.random.default_rng(seed)
     A = TargetDataset("/data/ornith-byte/targets/train-1m", seq_len=512)
     B = TargetDataset("/data/ornith-byte/targets/test-1k-cpp", seq_len=512)
-    model = LoopLM(1).to(dev)
-    import byte_agent.model as BM
-    for blk in model.blocks:
-        blk.attn.rope = BM.RoPE(blk.attn.head_dim, 512, 10_000.0).to(dev)
+    model = LM("dense" if fast else "tiled").to(dev)
+    if fast:
+        model = torch.compile(model, mode="reduce-overhead")
     opt = torch.optim.AdamW(model.parameters(), lr=3e-4, weight_decay=0.01)
     t0 = time.time()
-    base_a, base_b = ce_of(model, A, dev), ce_of(model, B, dev)
-    train_steps(model, opt, A, steps_a, rng, dev)
-    a_after_a, b_after_a = ce_of(model, A, dev), ce_of(model, B, dev)
+    base_a, base_b = ce_of(model, A, dev, fast=fast), ce_of(model, B, dev, fast=fast)
+    train_steps(model, opt, A, steps_a, rng, dev, fast=fast)
+    a_after_a, b_after_a = ce_of(model, A, dev, fast=fast), ce_of(model, B, dev, fast=fast)
     # night
     night_ce = None
     if arm == "sleep":
@@ -97,14 +99,14 @@ def run(arm, steps_a, steps_n, steps_b, dev, seed=0):
             loss = F.cross_entropy(lg[:, :-1].reshape(-1, 260),
                                    notes[:, 1:].reshape(-1))
             opt.zero_grad(); loss.backward(); opt.step()
-        train_steps(model, opt, A, steps_n - steps_n // 2, rng, dev)
-        night_ce = ce_of(model, A, dev)
+        train_steps(model, opt, A, steps_n - steps_n // 2, rng, dev, fast=fast)
+        night_ce = ce_of(model, A, dev, fast=fast)
     else:
-        train_steps(model, opt, B, steps_n, rng, dev)
-    train_steps(model, opt, B, steps_b, rng, dev)
-    a_after_b, b_after_b = ce_of(model, A, dev), ce_of(model, B, dev)
+        train_steps(model, opt, B, steps_n, rng, dev, fast=fast)
+    train_steps(model, opt, B, steps_b, rng, dev, fast=fast)
+    a_after_b, b_after_b = ce_of(model, A, dev, fast=fast), ce_of(model, B, dev, fast=fast)
     return {
-        "arm": arm,
+        "arm": arm, "fast": fast,
         "ce_A_start": round(base_a, 4), "ce_B_start": round(base_b, 4),
         "ce_A_after_A": round(a_after_a, 4), "ce_A_after_night": None if night_ce is None else round(night_ce, 4),
         "ce_A_after_B": round(a_after_b, 4),
@@ -121,8 +123,20 @@ def main():
     ap.add_argument("--steps-n", type=int, default=200)
     ap.add_argument("--steps-b", type=int, default=400)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--fast", action="store_true")
+    ap.add_argument("--seeds", type=int, default=1)
+    ap.add_argument("--summarise", action="store_true")
     a = ap.parse_args()
-    print(json.dumps(run(a.arm, a.steps_a, a.steps_n, a.steps_b, "cuda", a.seed)))
+    res = [run(a.arm, a.steps_a, a.steps_n, a.steps_b, "cuda", a.seed + i, a.fast)
+           for i in range(a.seeds)]
+    for r in res:
+        print(json.dumps(r), flush=True)
+    if a.seeds > 1:
+        import statistics as st
+        keep = [r["ce_A_after_B"] for r in res]
+        print(json.dumps({"arm": a.arm, "seeds": a.seeds,
+                          "ce_A_after_B_mean": round(st.mean(keep), 4),
+                          "sd": round(st.pstdev(keep), 4)}))
 
 
 if __name__ == "__main__":

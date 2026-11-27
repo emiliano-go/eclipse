@@ -1,0 +1,348 @@
+{
+  "version": 1,
+  "slug": "which-2026-efficiency-mechanisms-are-never-combi",
+  "question": "Which 2026 efficiency mechanisms are never combined, and which untried pairings would benefit a small windowed byte-level model?",
+  "createdAt": "2026-11-27T20:43:17.027Z",
+  "updatedAt": "2026-11-27T20:43:53.637Z",
+  "stage": "verify",
+  "gates": {
+    "brief": {
+      "status": "passed",
+      "note": "brief: 5 gaps to test for prior art; scope = published 2025-2026 efficiency mechanisms; out of scope = infra/serving",
+      "at": "2026-11-27T20:43:53.451Z"
+    },
+    "landscape": {
+      "status": "passed",
+      "note": "landscape: three narratives - capacity beats mixer (MoE), conversion beats pretraining (priming/MoEfication), consolidation beats accumulation (sleep/MoE-continual)",
+      "at": "2026-11-27T20:43:53.493Z"
+    },
+    "plan": {
+      "status": "passed",
+      "note": "plan: Q1->mega-ablation + mixer ablations; Q2->head budgeting + blind heads; Q3->MoE continual; Q4->Priming + DOT-MoE; Q5->SAS + HOLA",
+      "at": "2026-11-27T20:43:53.529Z"
+    },
+    "depth": {
+      "status": "passed",
+      "note": "depth: 10 sources, 11 claims; per-head mechanism routing found absent (only per-layer hybrids and per-head query budgeting)",
+      "at": "2026-11-27T20:43:53.561Z"
+    },
+    "midpoint": {
+      "status": "passed",
+      "note": "midpoint: Q1 supported; Q2 gap confirmed; Q3 supported (frozen retrieval keys); Q4 both conversions exist separately, never combined; Q5 components exist separately, never combined",
+      "at": "2026-11-27T20:43:53.592Z"
+    },
+    "edges": {
+      "status": "passed",
+      "note": "edges: the absence of a paper is not proof of a gap - negative search results are weak evidence, and the field moves in months",
+      "at": "2026-11-27T20:43:53.621Z"
+    },
+    "verify": {
+      "status": "pending"
+    },
+    "report": {
+      "status": "pending"
+    },
+    "redteam": {
+      "status": "pending"
+    }
+  },
+  "budget": {
+    "limits": {
+      "searches": 25,
+      "pages": 15,
+      "minutes": 45
+    },
+    "used": {
+      "searches": 12,
+      "pages": 3,
+      "minutes": 0
+    }
+  },
+  "subquestions": [
+    {
+      "id": "Q1",
+      "text": "Which mechanisms do frontier models combine, and which pairs never co-occur in one model?",
+      "evidence": "technical reports and architecture tables from 2025-2026 models"
+    },
+    {
+      "id": "Q2",
+      "text": "Is attention mixed per head rather than per layer (window, linear, full in different heads of the same layer)?",
+      "evidence": "papers that route heads to different attention mechanisms"
+    },
+    {
+      "id": "Q3",
+      "text": "Has mixture-of-experts been combined with sleep-style consolidation or continual learning?",
+      "evidence": "papers reporting MoE continual learning or expert-level replay"
+    },
+    {
+      "id": "Q4",
+      "text": "Has dense-to-hybrid conversion (priming) been combined with MoE, looping, or sparse retrieval?",
+      "evidence": "papers converting a pretrained Transformer into a hybrid or MoE"
+    },
+    {
+      "id": "Q5",
+      "text": "Is differentiable sparse retrieval (logit-gated selection) combined with linear-attention hybrids?",
+      "evidence": "papers putting a learned selector inside a hybrid or SSM attention"
+    }
+  ],
+  "sources": [
+    {
+      "id": "S1",
+      "url": "https://www.nikita-pavlichenko.com/blog/every-llm-architecture-change",
+      "type": "secondary",
+      "title": "I Tried Every LLM Architecture Change since 2020",
+      "published": "2026-10-30",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S2",
+      "url": "https://arxiv.org/abs/2611.30623",
+      "type": "primary",
+      "title": "Does the Mixer Matter? Paired-Seed Ablations of Tiny Bilingual Language Models",
+      "published": "2026-11-24",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S3",
+      "url": "https://arxiv.org/abs/2605.08301",
+      "type": "primary",
+      "title": "Priming: Hybrid State Space Models From Pre-trained Transformers",
+      "published": "2026-05",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S4",
+      "url": "https://arxiv.org/abs/2606.01666",
+      "type": "primary",
+      "title": "DOT-MoE: Differentiable Optimal Transport for MoEfication",
+      "published": "2026-06-01",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S5",
+      "url": "https://arxiv.org/abs/2611.18417",
+      "type": "primary",
+      "title": "Consolidating and Preserving MoE for Multimodal Continual Learning",
+      "published": "2026-11-13",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S6",
+      "url": "https://arxiv.org/abs/2611.21917",
+      "type": "primary",
+      "title": "Lost in a Few Heads: Diagnosing and Repairing Block Selection in Sparse Attention",
+      "published": "2026-11-16",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S7",
+      "url": "https://arxiv.org/abs/2609.13141",
+      "type": "primary",
+      "title": "SAS: Simple Attention Sparsification via End-to-End Optimization of Context Ranking",
+      "published": "2026-09-11",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S8",
+      "url": "https://arxiv.org/abs/2607.02303",
+      "type": "primary",
+      "title": "A Hippocampus for Linear Attention (HOLA)",
+      "published": "2026-07-02",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S9",
+      "url": "https://arxiv.org/abs/2510.04800",
+      "type": "primary",
+      "title": "Hybrid Architectures for Language Models: Systematic Analysis and Design Insights",
+      "published": "2026-04-21",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S10",
+      "url": "https://magazine.sebastianraschka.com/p/recent-developments-in-llm-architectures",
+      "type": "secondary",
+      "title": "Recent Developments in LLM Architectures: KV Sharing, mHC, and more",
+      "published": "2026-05-16",
+      "retrieved": "2026-11-27"
+    }
+  ],
+  "claims": [
+    {
+      "id": "C1",
+      "statement": "At 54M-759M parameters with paired seeds, replacing dense feed-forward blocks with sixteen routed experts lowers loss by 0.079 nats (Greek) and 0.112 (English) at nearly the same active parameters.",
+      "sourceIds": [
+        "S2"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "replacing the dense feed-forward blocks of a recurrent/attention hybrid with sixteen routed experts, at nearly the same approximate active parameters, lowers loss by 0.079 (Greek) and 0.112 (English) nats per target",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C2",
+      "statement": "At that scale the choice among GQA, Gated DeltaNet hybrids and a KDA hybrid moves loss by only about 0.01-0.02 nats, so stored capacity matters far more than mixer design.",
+      "sourceIds": [
+        "S2"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "the choice among grouped-query attention (GQA), Gated DeltaNet (GDN) hybrids and a Kimi Delta Attention (KDA) hybrid moves loss by only about 0.01-0.02 nats",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C3",
+      "statement": "A 1,000-experiment paired-seed ablation ranks MoE first (-5.5 to -5.7% loss at equal serving cost), linear-attention hybrids next (-4.2 to -4.8%), then sliding windows (-3.9%) and GQA (-3.2%).",
+      "sourceIds": [
+        "S1"
+      ],
+      "confidence": "medium",
+      "status": "supported",
+      "quote": "LatentMoE -5.7% ... DeepSeek-V3 MoE (128 experts, sigmoid routing) -5.5% ... KDA (one global attention layer in 8) -4.8% ... 512-token sliding windows (one global attention layer in 8) -3.9%",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C4",
+      "statement": "Converting a pretrained dense Transformer into a sparse mixture-of-experts is a solved method, via differentiable optimal transport assignment.",
+      "sourceIds": [
+        "S4"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "Conversion of pre-trained dense models into sparse MoEs has emerged as an alternative solution",
+      "subquestion": "Q4"
+    },
+    {
+      "id": "C5",
+      "statement": "Converting a pretrained dense Transformer into a hybrid attention/state-space model recovers downstream quality with less than 0.5 percent of the source model's pretraining token budget.",
+      "sourceIds": [
+        "S3"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "recovers downstream quality using less than 0.5% of the source model's pre-training token budget",
+      "subquestion": "Q4"
+    },
+    {
+      "id": "C6",
+      "statement": "In MoE continual learning, pairing each expert with learnable retrieval keys that stay frozen for historical experts mitigates forgetting.",
+      "sourceIds": [
+        "S5"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "we construct the router by pairing each expert with learnable retrieval keys, where historical keys remain frozen",
+      "subquestion": "Q3"
+    },
+    {
+      "id": "C7",
+      "statement": "Sparse-attention retrieval loss concentrates in a few blind heads, and giving only those heads full attention recovers most of the loss without training.",
+      "sourceIds": [
+        "S6"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "Four checkpoints of the InfLLM-V2 family and NOSA-8B lose multi-key retrieval in the same three blind heads",
+      "subquestion": "Q2"
+    },
+    {
+      "id": "C8",
+      "statement": "Injecting continuous selector scores into the attention logits inside the softmax lets the language-modelling loss train a context selector end to end, unlike hard Top-K.",
+      "sourceIds": [
+        "S7"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "The key idea is to inject the selector's continuous scores into attention logits during training, allowing the loss to update the selector through standard backpropagation.",
+      "subquestion": "Q5"
+    },
+    {
+      "id": "C9",
+      "statement": "HOLA pairs a compressive linear-attention state with a bounded exact KV cache read through the same softmax, lowering perplexity below a full-attention baseline.",
+      "sourceIds": [
+        "S8"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "HOLA lowers Wikitext perplexity from 27.32 to 22.92 (-16.1%), below a full-attention Transformer++ (26.88)",
+      "subquestion": "Q5"
+    },
+    {
+      "id": "C10",
+      "statement": "Published comparisons of hybrid architectures classify fusion as inter-layer (sequential) or intra-layer (parallel), both of which mix modules at layer granularity.",
+      "sourceIds": [
+        "S9"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "we present a holistic evaluation of hybrid architectures based on inter-layer (sequential) or intra-layer (parallel) fusion",
+      "subquestion": "Q2"
+    },
+    {
+      "id": "C11",
+      "statement": "Frontier models budget query heads per KV head differently in full-attention and sliding-window layers, which is per-layer head budgeting rather than per-head mechanism assignment.",
+      "sourceIds": [
+        "S10"
+      ],
+      "confidence": "medium",
+      "status": "supported",
+      "quote": "Per-layer query-head budgeting in Laguna, where full attention layers use 6 query heads per KV head",
+      "subquestion": "Q2"
+    }
+  ],
+  "gaps": [],
+  "history": [
+    {
+      "at": "2026-11-27T20:43:17.027Z",
+      "event": "init"
+    },
+    {
+      "at": "2026-11-27T20:43:53.451Z",
+      "event": "gate brief: passed"
+    },
+    {
+      "at": "2026-11-27T20:43:53.468Z",
+      "event": "advance -> landscape"
+    },
+    {
+      "at": "2026-11-27T20:43:53.493Z",
+      "event": "gate landscape: passed"
+    },
+    {
+      "at": "2026-11-27T20:43:53.513Z",
+      "event": "advance -> plan"
+    },
+    {
+      "at": "2026-11-27T20:43:53.529Z",
+      "event": "gate plan: passed"
+    },
+    {
+      "at": "2026-11-27T20:43:53.543Z",
+      "event": "advance -> depth"
+    },
+    {
+      "at": "2026-11-27T20:43:53.561Z",
+      "event": "gate depth: passed"
+    },
+    {
+      "at": "2026-11-27T20:43:53.576Z",
+      "event": "advance -> midpoint"
+    },
+    {
+      "at": "2026-11-27T20:43:53.592Z",
+      "event": "gate midpoint: passed"
+    },
+    {
+      "at": "2026-11-27T20:43:53.607Z",
+      "event": "advance -> edges"
+    },
+    {
+      "at": "2026-11-27T20:43:53.621Z",
+      "event": "gate edges: passed"
+    },
+    {
+      "at": "2026-11-27T20:43:53.637Z",
+      "event": "advance -> verify"
+    }
+  ]
+}
