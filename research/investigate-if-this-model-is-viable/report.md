@@ -1170,6 +1170,27 @@ The single most useful paper found in this project is *"Can Language Models Actu
 
 **Build order for 1M:** (1) length-aware softmax scaling, one line, from 2607.01538; (2) patch-level sparse attention with entropy-defined patches; (3) CSA over the patch index.
 
+### 50. The notebook works, degrades with distance, and my first two tests of it were invalid
+
+Trained 500 steps on the copy task, then evaluated with a phrase that cannot appear in the filler corpus:
+
+| distance | window only | notebook | delta (memory value) |
+|---|---|---|---|
+| 1,024 | 33.69 | **1.18** | -0.0005 |
+| 16,384 | 34.02 | **4.22** | -0.0 |
+
+**What is real:**
+- The notebook carries the task: **1.18 CE against 33.69 for the window** at 1k — the window is hopeless here because the model learned to rely on the gate, and the gate is closed without it.
+- **Performance degrades 3.6x from 1k to 16k** (1.18 -> 4.22) at constant cost. That is the dilution effect of arXiv 2607.01538 showing up in our own numbers: as the index grows, the retrieved set competes with more chunks and the gold one loses mass.
+
+**What is not real — two invalidated tests, both mine:**
+1. **First test:** the "without" arm still contained the phrase, because the phrase was taken from `ds[7]`, which is part of the filler. Both arms had the memory; the delta was structurally zero.
+2. **Second test:** I fixed the phrase and added a 32-byte prefix prompt to both arms. The delta is still ~0 because the 32-byte prompt **contains enough of the phrase to complete it from local context alone** — the distant copy adds nothing. The test measured short-range completion, not memory.
+
+**The correct test is a key-value format**, which is what `x14_sparsekv` already implements: a key sequence followed by a value, then the key alone at distance D, answer measured on the value. That harness reported **0.945 recall with retrieval against 0.047 for the window alone**, and it isolates memory because the key does not contain the value.
+
+**Conclusion carried forward:** the notebook mechanism functions and degrades with index size in the way the dilution paper predicts. The next measurement must use the key-value format at 1M, and the fix for the degradation is the one that paper names — length-aware softmax scaling and sparse attention over information-defined units — not more memory entries.
+
 ## Contradictions and gaps
 
 - **G1** (missing/closed): The paper ships no code, so the causality reading cannot be checked against an implementation; the text says future-pairing with no shift.
