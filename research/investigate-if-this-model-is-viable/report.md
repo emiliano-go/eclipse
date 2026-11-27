@@ -849,6 +849,52 @@ Against the earlier literature: Muon + Hyperball gives 20-30 percent token-equiv
 
 **Prediction to test next:** dense SDPA plus torch.compile plus bf16 should move training throughput on this card by **2-3x**, which would cut the 60M-parameter home run from 43 hours to roughly 15-20.
 
+### 38. bf16 plus compile is a 4.5x training speedup, and it was sitting there the whole time
+
+The throughput survey in section 37 predicted 2-3x. Measured on the same 12-layer, 256-wide model at sequence 1,024 and batch 8, real byte text, ten steps after warmup:
+
+| configuration | tok/s | vs tiled |
+|---|---|---|
+| tiled (everything trained so far) | 45.2k | 1.00x |
+| dense SDPA | 43.8k | 0.97x |
+| dense + bf16 | 80.0k | 1.77x |
+| dense + torch.compile | 61.0k | 1.35x |
+| **dense + compile + bf16** | **204.7k** | **4.53x** |
+| tiled + compile + bf16 | 122.5k | 2.71x |
+
+Three findings, one of them embarrassing:
+
+1. **Every training run in this report was in float32.** No autocast was ever enabled, so the tensor cores that make a 3070 fast were idle and the model ran at 3.5 TFLOPS, about 9% of peak. bf16 alone is 1.77x.
+2. **Compile and bf16 are super-multiplicative.** Separately they give 1.35x and 1.77x; together 4.53x, because in fp32 the graph keeps full precision through fused ops that bf16 lets the compiler vectorise onto tensor cores.
+3. **Tiling costs 40% even after optimisation** (122.5k versus 204.7k), which confirms the section-37 prediction: at 1,024 tokens the 16 tile launches per layer are pure overhead against one fused causal kernel.
+
+Effective throughput at the fast configuration is 204.7k tokens/s x 12.66M parameters x 6 = **15.5 TFLOPS**, or 39 percent of the card's peak, up from 9.
+
+**Revised training budgets at 4.53x.** The 60M-parameter home run drops from 43 hours to **9.5 hours**; 125M drops from six days to **1.3 days**; a 1B model at home goes from 400 days to 88, still out of reach, and a primed 1B from 7.3 years to 1.6. The architecture did not change; the executor did.
+
+**What this does not establish:** that bf16 trains as well as fp32 at this size. That is a separate measurement (x30), because a configuration that is 4.5x faster and worse is not a speedup.
+
+### 39. The fast configuration is verified: same loss, 3.2x less time end to end
+
+A speedup that changes what the model learns is not a speedup. Same model, data, seed, 800 steps, batch 8, sequence 1,024:
+
+| execution config | val CE | wall-clock | speed |
+|---|---|---|---|
+| dense SDPA, fp32 | **1.5759** | 157.8 s | 1.00x |
+| dense + compile + bf16 | **1.5775** | 49.9 s | **3.16x** |
+
+The loss difference is **+0.0016 nats, 0.1 percent**, which is within run-to-run noise at 800 steps, while the wall-clock difference is 3.16x end to end. That is lower than the 4.53x of the step microbenchmark because this loop includes data loading and 800 steps is not enough to amortise compilation, but it is the number that matters: the same experiment finishes in a third of the time.
+
+Real numbers for planning, using the verified 3.16x:
+
+| target | before | after |
+|---|---|---|
+| 60M params, 1.5B bytes | 43 h | **13.6 h** |
+| 125M params, 2.5B bytes | 6 days | **1.9 days** |
+| 1B params, 20B bytes at home | 400 days | 127 days |
+
+**One consequence worth stating plainly:** every experiment in this report before section 38 was trained in fp32, so its absolute wall-clock times are 3x worse than necessary, while its conclusions are unaffected because both arms of every comparison shared the same configuration.
+
 ## Contradictions and gaps
 
 - **G1** (missing/closed): The paper ships no code, so the causality reading cannot be checked against an implementation; the text says future-pairing with no shift.
@@ -859,7 +905,9 @@ Against the earlier literature: Muon + Hyperball gives 20-30 percent token-equiv
 - **G21** (closed, positive): The architecture reaches accuracy parity — local attention plus a 24-key cosine-retrieved cache scores 1.000 against full attention's 1.000 and local-only 0.047, at identical parameter count (§23).
 - **G22** (closed, refuted on this stack): The efficiency claim fails in §24 — flex-window is 2x slower than dense and OOMs at 2,048, kNN is 4.4x slower and OOMs at 1,024. Causes: dense SDPA uses a fused FlashAttention kernel while flex does not, and the retrieval path allocates per-head gathers. Needs ANN pre-pass and a fused windowed kernel.
 - **G35** (open, positive-but-thin): Sleep cycle at 12.7M — replay plus self-generated notes leaves domain A at 1.1323 CE against 1.5419 for the control while learning B equally well. No true forgetting occurred (both arms improved on A), B was memorised rather than learned, single seed. Direction matches arXiv 2605.26097 at 6M parameters.
-- **G34** (open): Training throughput is 3.5 TFLOPS effective (~9% MFU). Databricks' Qwen case shows a 6x win from fusion-first optimisations at 98% reported utilisation; our tiled path launches 192 SDPA calls per forward. Dense-SDPA-at-short-context + torch.compile + bf16 predicts 2-3x. Untested locally.
+- **G37** (closed, positive): The fast configuration trains as well as fp32 — 1.5775 versus 1.5759 CE at 800 steps (+0.0016, 0.1%), 49.9 s versus 157.8 s end to end (3.16x). Step-level microbenchmark is 4.53x; the difference is data loading and compile amortisation.
+- **G36** (closed, positive): dense + torch.compile + bf16 trains at 204.7k tok/s against 45.2k for the tiled fp32 path — **4.53x**, 15.5 TFLOPS effective (39% of peak, up from 9%). bf16 alone 1.77x, compile alone 1.35x, super-multiplicative together. Tiling still costs 40% at 1,024 tokens. Every earlier run was fp32.
+- **G34** (closed): Training throughput is 3.5 TFLOPS effective (~9% MFU). Databricks' Qwen case shows a 6x win from fusion-first optimisations at 98% reported utilisation; our tiled path launches 192 SDPA calls per forward. Dense-SDPA-at-short-context + torch.compile + bf16 predicts 2-3x. Untested locally.
 - **G33** (closed, negative): Budget-matched looping at 12.7M — 8 stored blocks with the middle 4 looped twice reaches 1.0923 CE at the same 12 passes where the plain 12-block model reaches 1.0127, and the equal-parameter version reaches 1.0313 at +33% compute. Looping loses both ways; only the widened-block variant from SMELT is untested.
 - **G32** (open, mis-specified): Looping the middle 4 of 12 layers cost +0.019 CE and +33% compute at 12.7M, but the looped arm was not budget-matched (SMELT requires equal parameters/FLOPs/KV). The claim that looping helps is therefore untested here, not refuted.
 - **G31** (closed, positive): Serving measured with a KV cache — at 8,192 context the windowed decoder uses 65x less KV memory (195 to 3.0 MiB) and decodes 9.7x faster (12.3 to 119 tok/s), and its 32,768 row is identical to 8k because the cache is bounded by 2W. Batch 1, Python decode loop; full-attention 32k projected.
