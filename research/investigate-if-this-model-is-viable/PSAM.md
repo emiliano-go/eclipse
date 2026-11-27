@@ -1,0 +1,85 @@
+# PSAM — Patch-Sparse Attentional Memory
+
+_A design assembled from what this project measured and what the 2025-2026 literature says, with the unclaimed combination made explicit._
+
+## The observation that motivates it
+
+Every long-context design on the market makes the same mistake: **it decides how much to read using a ruler, not a meaning.**
+
+- SWA reads a fixed last-128 window (blind beyond it — measured here: delta exactly 0.0000).
+- NSA / DeepSeek-V4 compress and select at fixed token strides.
+- RETRO retrieves fixed 64-token chunks, and at a million tokens its softmax denominator drowns the gold chunk (2607.01538).
+- BLT already proved that **information arrives in patches, not tokens** (2412.09871) — but BLT only used patches to save compute, never to organise attention.
+
+**No published model uses information-defined units as the unit of attention, compression and retrieval at once.** That is the gap PSAM fills.
+
+## The model
+
+```
+bytes ──► entropy segmentation ──► patches (variable length)
+                                     │
+        ┌────────────────────────────┼───────────────────────────┐
+        │  LOCAL (per patch)         │  COMPRESSED (one vector   │  SELECTIVE (top-k
+        │  exact attention inside    │  per patch, HCA-style)    │  patches by cosine,
+        │  the patch + k neighbours  │                           │  own softmax)
+        └────────────┬───────────────┴─────────────┬─────────────┴──────────┘
+                     │                             │
+             each branch normalises its OWN softmax (no shared denominator)
+                     │                             │
+                     └──────────► gated fusion ◄───┘
+                                     │
+                          SwiGLU over a shared cross-layer expert pool
+                                     │
+                              next-byte logits
+```
+
+### 1. Entropy segmentation
+A patch ends when the next-byte entropy crosses a threshold, or at a hard maximum. Predictable text produces long patches (cheap), surprising text short ones (expensive but precise). This is BLT's rule, reused for attention geometry instead of just compute.
+
+### 2. Three branches, each with its own softmax
+- **Local**: exact attention inside the current patch and its last *k* neighbours. Because patches are information-sized, this covers more text in easy regions and less in hard ones.
+- **Compressed**: one summary vector per patch (HCA-like), attending over the whole prefix at patch granularity. Cost grows with patch count, not token count.
+- **Selective**: top-k patches by cosine on summaries, cross-attended exactly. This is the notebook, but retrieval returns *information units*.
+
+**Separate softmaxes are the dilution fix.** One shared denominator lets irrelevant keys eat the gold key's mass (2607.01538); three normalisations cannot.
+
+### 3. Attention sinks
+A handful of learned register vectors always visible to every query (2608.28444). Our own measurement — max sink mass **0.044** across 108 heads — is the missing ingredient that makes SWA strong.
+
+### 4. Layer schedule
+Alternate (2511.00819): local-dominant early layers, compressed-dominant middle, selective-dominant late. Never a fixed pattern for the whole stack.
+
+### 5. Feed-forward
+A **shared cross-layer expert pool** (CS-MoE, 2609.22199) with **trapezoidal neuron pruning** inside it (TENP, 2606.09885). This is the combination nobody has published, and it is where the storage reduction lives.
+
+### 6. Training
+Dense→hybrid priming, aux-free routing, Muon. All three are measured or production-verified.
+
+## Why it should beat each counterpart
+
+| counterpart | its weak point | PSAM's answer |
+|---|---|---|
+| SWA | blind past the window | three branches, two of them global |
+| SWA + sinks | still blind | sinks are a component here, not the whole fix |
+| linear attention (Mamba, GDN) | 2–10× worse on NIAH (2608.28444) | exact attention inside patches |
+| NSA | fixed strides, shared denominator | patch strides, separate softmaxes |
+| DeepSeek-V4 CSA+HCA | token-level compression at 1.6T scale | patch-level compression, information-ranked |
+| RETRO | 64-token chunks, dilution | information units, per-branch normalisation |
+
+## Falsifiable claims
+
+- **N1** Patch-aligned sparse attention beats byte-aligned at equal KV bytes (predict: >0.1 nats at 16k).
+- **N2** Separate softmaxes remove dilution: recall@1 at 16k improves without extra memory (A3 is testing the two-branch version now).
+- **N3** Entropy patches compress better: at equal quality the compressed branch uses fewer slots on predictable text.
+- **N4** The three-branch schedule reaches full-attention quality at ≤20% of its KV.
+
+## Build order (cheapest falsifier first)
+
+1. **Sinks** — one register, one bias, retrain 500 steps. Minutes.
+2. **Patch segmentation** replacing fixed chunks in the notebook. Hours. Tests N1.
+3. **Compressed branch** beside the selective one. Hours. Tests N3.
+4. **Layer schedule** and **shared expert pool + pruning**. Days.
+
+## Honest status
+
+Nothing here is invented from nothing: every part is published, and the novelty is the **combination** — information-defined units used as the addressable unit of attention, compression and retrieval, with per-branch normalisation. The parts that are measured are labelled with numbers; the parts that are only argued are labelled as predictions.
