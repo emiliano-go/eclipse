@@ -1191,6 +1191,26 @@ Trained 500 steps on the copy task, then evaluated with a phrase that cannot app
 
 **Conclusion carried forward:** the notebook mechanism functions and degrades with index size in the way the dilution paper predicts. The next measurement must use the key-value format at 1M, and the fix for the degradation is the one that paper names — length-aware softmax scaling and sparse attention over information-defined units — not more memory entries.
 
+### 51. "Constant memory becomes a lookup table" — measured false for regular tasks
+
+The claim, as usually stated, is that a model whose memory does not grow with context cannot generalise: it can only memorise. Tested directly with running parity (emit the parity of all zeros so far), trained on 128 pairs and evaluated far beyond:
+
+| length | **windowed, 128-token memory** | full attention |
+|---|---|---|
+| 64 | **1.000** | 1.000 |
+| 128 | **1.000** | 1.000 |
+| 256 | **1.000** | 0.999 |
+| 512 | **1.000** | 0.973 |
+| **1,024 (8x training)** | **1.000** | 0.911 |
+
+**The constant-memory model is perfect eight times beyond its training length, and the unbounded model degrades.** The claim is false as stated.
+
+**Why:** parity is a **regular** function. `parity_i = parity_{i-1} XOR (zero_i)`, so one bit of state suffices and a 128-token window is a finite-state machine — which computes regular languages exactly. Constant memory is not a lookup table; it is a small automaton, and small automata generalise perfectly on regular tasks.
+
+**The precise version that survives:** constant memory degenerates only for tasks whose state **cannot be carried locally**, i.e. non-regular functions. My attempt to test that version (symbols first, answer at the end, no local carrier) was **inconclusive**: both arms sat at chance (0.31-0.56 accuracy) after 800 steps, so neither learned the task. That remains **untested**, and is recorded as untested rather than failed.
+
+**Consequence for the architecture:** the window's limitation is narrower than feared. It is not "no generalisation"; it is "no computation requiring unbounded state". Anything expressible as a finite-state recurrence over the last 128 tokens is computed exactly and generalises without limit — which is a large class, and it explains why the windowed model matched dense attention at 512-1,024 tokens on real text.
+
 ## Contradictions and gaps
 
 - **G1** (missing/closed): The paper ships no code, so the causality reading cannot be checked against an implementation; the text says future-pairing with no shift.
