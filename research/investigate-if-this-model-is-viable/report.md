@@ -982,6 +982,56 @@ Two caveats, both honest: the comparison is at equal *active* parameters but not
 
 **Why this matters more than the number:** it is the first change in this project that improved quality *without* trading anything measurable away. Depth mixing cost parameters, looping cost compute, pruning cost quality. This one costs memory on disk and GPU, which is the resource we have most of.
 
+### 43. Hypothesis ledger: what we believe, what would falsify it, and what it costs to find out
+
+Every claim below is written so that a single experiment can kill it. Ranked by cost to test.
+
+**H1. Streaming heads and blind heads are the same set.** DuoAttention separates long-context heads into **retrieval heads** and **streaming heads** and caches them differently (arXiv 2410.10819), and *Retrieval Head Mechanistically Explains Long-Context Factuality* (arXiv 2404.15574) shows the retrieval set is small and stable. The blind-head paper (arXiv 2611.21917) found that a few heads forfeit the needle, and SMELT found a second pass "reduces the attention sink". The join: **a blind head is a streaming head with a large sink**, so the expensive teacher-forcing probe can be replaced by a free statistic.
+*Prediction:* per-head sink mass anti-correlates with per-head long-range attention share, r < -0.5 across the 48 heads of our 12-layer model. *Falsified if* r is near zero or positive. *Cost:* no training — one forward pass over a long-context batch.
+
+**H2. The auxiliary load-balance loss suppresses the MoE gain.** Four sources say the aux loss harms specialisation: DeepSeek's auxiliary-loss-free balancing calls its interference "non-negligible" (arXiv 2408.15664), *Advancing Expert Specialization* finds aux loss causes "expert overlap and overly uniform routing" (arXiv 2505.22323), *Routing in Gradient Space* shows balanced usage is not specialisation (arXiv 2609.36724), and the MoE-myth paper proves the loss suppresses shared hidden directions (arXiv 2604.09780). Our MoE run used aux = 0.01.
+*Prediction:* aux = 0 beats the 0.9566 CE we measured at aux = 0.01, at equal steps and equal active compute. *Falsified if* it is equal or worse. *Cost:* one 2,000-step run, ~9 minutes.
+
+**H3. Per-head token selection beats a fixed window at equal compute.** MoSA has each head select its own k tokens by expert-choice routing, cutting O(T²) to O(k²+T) and reporting **up to 27% better perplexity at identical compute** (arXiv 2505.00315), plus a much smaller KV cache.
+*Prediction:* per-head k = 32 selection at sequence 1,024 reaches CE below the 1.0127 window baseline while doing less attention work. *Falsified if* CE is higher at equal or lower cost. *Cost:* one implementation plus one run, ~40 minutes.
+
+**H4. Head routing saves attention compute at equal quality.** MoH beats MHA using **50-90% of the heads** and MoH-LLaMA3-8B gains 2.4 points on 75% of heads (arXiv 2410.11842).
+*Prediction:* selecting 2 of 4 heads per token holds CE within 0.01 at half the attention compute. *Falsified if* CE degrades by more than 0.02 at the same measurement. *Cost:* implemented in `x33_headmoe.py --mode headroute`, ~15 minutes.
+
+**H5. Heterogeneous heads beat homogeneous heads at equal cost.** MoA, MoH and MoSA all route among heads that compute the *same* function; nothing found routes among a window head, a linear head and a full head. Our own blind-head repair (one global head: 0.047 → 1.000 recall) is the only evidence that mechanism heterogeneity matters, and it is a repair rather than an architecture.
+*Prediction:* a mixed pool beats a homogeneous pool of the same cost on the recall task, and ties or wins on real text. *Falsified if* mixing adds nothing at equal cost. *Cost:* implement three head types, ~60 minutes.
+
+**H6. A joint (skip, expert) router lets the model trade depth for width.** Mixture-of-Depths routes tokens past a single expert; Mixture-of-Recursions assigns per-token recursion depth; neither puts both in one softmax. Our `x32_drouter.py` does.
+*Evidence so far:* the running arm is choosing to **skip 41-46% of layers** by itself, which is the mechanism engaging rather than being frozen at initialisation. *Falsified if* the skip arm's CE is worse than the plain MoE at equal compute. *Cost:* already running.
+
+**H7. Sleep consolidation pays only after the model has converged on the first domain.** Our three-seed result was null and the protocol could not have shown otherwise: domain A was still improving when day 2 began, so there was nothing to forget (report 36).
+*Prediction:* with A trained to convergence and a B that causes measurable forgetting, sleep reduces forgetting by more than 0.1 nats across three seeds. *Falsified if* the difference stays inside the seed spread. *Cost:* one converged run plus six short arms, ~50 minutes.
+
+**H8. No metric can compare tokenizers, so all cross-tokenizer BPB claims are void.** This is not a hypothesis but a constraint established at arXiv 2611.04215, recorded here so no future claim in this report violates it.
+
+### 44. Measured: at our scale long-range attention is spread evenly across heads, not concentrated
+
+The routing idea (H4: pick a subset of heads and skip the rest) assumes a few heads carry the long-range function. That premise is true for large retrieval models and it is what *Retrieval Head Mechanistically Explains Long-Context Factuality* (arXiv 2404.15574) and DuoAttention (arXiv 2410.10819) report. **It is not true for our model.**
+
+Measured on the trained 48M eclipse byte model, 12 layers x 9 heads = 108 heads, two 256-byte validation windows, attention captured per head:
+
+| statistic | value |
+|---|---|
+| long-range attention mass (distance > 64), summed over 108 heads | 19.4 |
+| share held by the **top 10 heads** | **15.1%** |
+| share if perfectly uniform | 9.3% |
+| sink mass (attention on position 0), mean / max | **0.023 / 0.044** |
+
+The best head carries 0.320 of long-range mass with a uniform baseline of 0.185 — 1.7x, not the 10-100x concentration the retrieval-head literature describes. And no head has a large sink: the maximum is 0.044 of its mass.
+
+**Three consequences, in order of importance:**
+
+1. **H4 is in trouble at our scale.** If long-range work is spread across heads, routing 2 of 4 heads per token discards roughly half the function rather than the redundant half. The MoH result is real, but it was obtained on models large enough to have specialised heads.
+2. **H1 cannot be tested on this model.** There are no streaming heads with big sinks to be blind, because there is no sink structure at all — max sink mass 0.044.
+3. **It explains our own 1-of-4 global head result.** That change did not win because head 0 was special; it won because the *window* could not see the needle at all (0.047) and a full-attention head is the cheapest way to add reach. It was a reach repair, not a specialisation exploit.
+
+**Caveat that keeps this honest:** the model was trained at 256-token contexts, where "long range" means 64-256 tokens, and it is a full-attention model rather than a retrieval one. The literature's head specialisation emerges at 32k+ contexts on retrieval tasks. So this is evidence about *our* regime, not a refutation of theirs — and it says that at 12-48M parameters on short contexts, head-level specialisation is not there to exploit yet.
+
 ## Contradictions and gaps
 
 - **G1** (missing/closed): The paper ships no code, so the causality reading cannot be checked against an implementation; the text says future-pairing with no shift.
@@ -992,6 +1042,7 @@ Two caveats, both honest: the comparison is at equal *active* parameters but not
 - **G21** (closed, positive): The architecture reaches accuracy parity — local attention plus a 24-key cosine-retrieved cache scores 1.000 against full attention's 1.000 and local-only 0.047, at identical parameter count (§23).
 - **G22** (closed, refuted on this stack): The efficiency claim fails in §24 — flex-window is 2x slower than dense and OOMs at 2,048, kNN is 4.4x slower and OOMs at 1,024. Causes: dense SDPA uses a fused FlashAttention kernel while flex does not, and the retrieval path allocates per-head gathers. Needs ANN pre-pass and a fused windowed kernel.
 - **G35** (closed, negative): Sleep cycle at 12.7M, three seeds. Paired by seed the control wins two of three (1.1872 vs 1.2329; 1.3706 vs 1.4192) and the sleep arm's mean edge (1.3196 vs 1.4164) is smaller than its spread and comes from one outlier seed. The single-seed 0.41-nat win was seed luck. The protocol also cannot test forgetting: A is unconverged and B is memorised.
+- **G41** (closed, negative): Long-range attention is **not** concentrated at our scale — the top 10 of 108 heads in the 48M model hold 15.1% of far-attention mass against a 9.3% uniform baseline, and max sink mass is 0.044. Head routing (H4) therefore has no redundant heads to skip at 12-48M; the 1-of-4 global head worked as a reach repair, not a specialisation exploit.
 - **G40** (closed, positive): MoE-4 top-2 at 22.11M stored / 12.66M active reaches 0.9566 CE against 1.0127 dense — **-5.5% relative at equal active compute**, matching the published prediction. Single seed, 2,000 steps; needs repetition.
 - **G39** (answered): 1B in 30 days on this card — memory is solved by 8-bit GaLore (82.5% optimizer-state reduction; 7B on 24 GB demonstrated), time is not: dense 1B needs 90 days for 20B tokens. Route that fits: **1B stored / 250M active MoE**, ~25-30 days, which is also the highest-ranked quality change.
 - **G38** (open, next step): The 2026 ablation grids rank changes as MoE (-5.5 to -5.7% loss) > linear-attention hybrids (-4.2 to -4.8%) > sliding windows (-3.9%) > GQA (-3.2%) > everything else (~0). Our window sits at -3.9%, so the next architectural step is routed experts and linear layers, not more attention refinement.
