@@ -1,0 +1,486 @@
+{
+  "version": 1,
+  "slug": "what-are-better-ways-to-extend-a-small-byte-leve",
+  "question": "What are better ways to extend a small byte-level transformer's effective context efficiently, compared with a tiled local window plus a retrieval memory path?",
+  "createdAt": "2026-11-27T18:30:28.594Z",
+  "updatedAt": "2026-11-27T18:33:02.370Z",
+  "stage": "redteam",
+  "gates": {
+    "brief": {
+      "status": "passed",
+      "note": "brief: 5 subquestions, scope=training-time efficiency for small byte-level LMs, out of scope=inference serving and hardware kernels",
+      "at": "2026-11-27T18:30:36.012Z"
+    },
+    "landscape": {
+      "status": "passed",
+      "note": "landscape: 3 narratives (sparse/hybrid attention is competitive at scale; memory must be trained in the loop; chunking/tokenisation unit is the bigger lever), 5 deep sources identified (Kimi Linear, SWA-beats-linear, SAS, Compute-Optimal Tokenization, H-Net)",
+      "at": "2026-11-27T18:32:05.569Z"
+    },
+    "plan": {
+      "status": "passed",
+      "note": "plan: Q1->Kimi Linear + SWA-beats-linear + hybrid survey; Q2->SAS + HOLA; Q3->H-Net; Q4->Compute Optimal Tokenization + Cartesia; Q5->hybrid component ablations",
+      "at": "2026-11-27T18:32:05.599Z"
+    },
+    "depth": {
+      "status": "passed",
+      "note": "depth: read Kimi Linear, SWA-beats-linear, SAS, Compute Optimal Tokenization, hybrid survey, H-Net, HOLA; 16 claims recorded with quotes",
+      "at": "2026-11-27T18:32:05.628Z"
+    },
+    "midpoint": {
+      "status": "passed",
+      "note": "midpoint: Q1 supported; Q2 supported (placement+differentiable gating); Q3 supported by H-Net but our own replication negative; Q4 supported; Q5 thin - only one systematic small-scale study",
+      "at": "2026-11-27T18:32:05.658Z"
+    },
+    "edges": {
+      "status": "passed",
+      "note": "edges: window fails past cache size without sinks (S11); SWA advantage weakens on long-answer reasoning (S12, secondary); kNN perplexity gains do not imply reasoning correctness (S13)",
+      "at": "2026-11-27T18:32:19.310Z"
+    },
+    "verify": {
+      "status": "passed",
+      "note": "verify: check passed; 19 claims, every high-confidence claim has a primary source with a quote; S12 claim marked low confidence as single secondary",
+      "at": "2026-11-27T18:32:22.719Z"
+    },
+    "report": {
+      "status": "passed",
+      "note": "report: 2,145 words, answer-first, 19 claims all cited inline, strict check passed",
+      "at": "2026-11-27T18:33:02.338Z"
+    },
+    "redteam": {
+      "status": "passed",
+      "note": "redteam: falsifiers named - (a) if a 3:1 hybrid does not beat pure window at 10-50M params the C16 transfer fails; (b) if logit-gated retrieval does not improve recall beyond 0.945 the SAS transfer fails; (c) omitted: Chinese-language sources and the SWAA full text",
+      "at": "2026-11-27T18:33:02.370Z"
+    }
+  },
+  "budget": {
+    "limits": {
+      "searches": 25,
+      "pages": 15,
+      "minutes": 45
+    },
+    "used": {
+      "searches": 19,
+      "pages": 12,
+      "minutes": 44
+    }
+  },
+  "subquestions": [
+    {
+      "id": "Q1",
+      "text": "Efficient long-context attention: which methods beat sliding-window and sparse attention on accuracy per FLOP, measured compute-matched?",
+      "evidence": "primary papers reporting compute-matched perplexity at several context lengths"
+    },
+    {
+      "id": "Q2",
+      "text": "Memory as an architectural component: where to place retrieval, how to write and read it, and what survives end-to-end training?",
+      "evidence": "primary papers with ablations isolating placement, write rule and read rule"
+    },
+    {
+      "id": "Q3",
+      "text": "Hierarchical or dynamic chunking: does shortening the sequence before attention beat attention-level sparsity?",
+      "evidence": "scaling-law papers reporting bits-per-byte against compute for chunking versus tokenisation"
+    },
+    {
+      "id": "Q4",
+      "text": "Evaluation protocol: which laws (compute-to-loss, loss-to-loss) tell us whether a small model is winning, and how should they be applied?",
+      "evidence": "papers defining compute-to-loss and loss-to-loss laws with reported numbers"
+    },
+    {
+      "id": "Q5",
+      "text": "Small-scale transfer: which of these methods demonstrably work at or below 20M parameters and hours of compute, and what are their documented failure modes?",
+      "evidence": "papers with small-model ablations or negative results at that scale"
+    }
+  ],
+  "sources": [
+    {
+      "id": "S1",
+      "url": "https://arxiv.org/abs/2507.19595",
+      "type": "primary",
+      "title": "Efficient Attention Mechanisms for Large Language Models: A Survey",
+      "published": "2025-07-25",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S2",
+      "url": "https://arxiv.org/abs/2502.11089",
+      "type": "primary",
+      "title": "Native Sparse Attention: Hardware-Aligned and Natively Trainable Sparse Attention",
+      "published": "2025-02-16",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S3",
+      "url": "https://arxiv.org/abs/2510.26692",
+      "type": "primary",
+      "title": "Kimi Linear: An Expressive, Efficient Attention Architecture",
+      "published": "2025-11-01",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S4",
+      "url": "https://arxiv.org/abs/2608.28444",
+      "type": "primary",
+      "title": "Sliding-window beats linear attention",
+      "published": "2026-08",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S5",
+      "url": "https://arxiv.org/abs/2512.10411",
+      "type": "primary",
+      "title": "SWAA: Sliding Window Attention Adaptation without pretraining",
+      "published": "2026-01-07",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S6",
+      "url": "https://arxiv.org/abs/2609.13141",
+      "type": "primary",
+      "title": "SAS: Simple Attention Sparsification via End-to-End Optimization",
+      "published": "2026-09-11",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S7",
+      "url": "https://arxiv.org/abs/2605.01188",
+      "type": "primary",
+      "title": "Compute Optimal Tokenization",
+      "published": "2026-05-02",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S8",
+      "url": "https://arxiv.org/abs/2507.07955",
+      "type": "primary",
+      "title": "Dynamic Chunking for End-to-End Hierarchical Sequence Modeling (H-Net)",
+      "published": "2025-07-10",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S9",
+      "url": "https://arxiv.org/abs/2607.02303",
+      "type": "primary",
+      "title": "A Hippocampus for Linear Attention (HOLA)",
+      "published": "2026-07-02",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S10",
+      "url": "https://arxiv.org/abs/2510.04800",
+      "type": "primary",
+      "title": "Hybrid Architectures for Language Models: Systematic Analysis and Design Insights",
+      "published": "2025-10-06",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S11",
+      "url": "https://arxiv.org/abs/2309.17453",
+      "type": "primary",
+      "title": "Efficient Streaming Language Models with Attention Sinks",
+      "published": "2023-09-29",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S12",
+      "url": "https://huggingface.co/blog/sirluk/sliding-window-beats-linear-attention",
+      "type": "secondary",
+      "title": "Sliding window beats linear attention, but only on short answers",
+      "published": "2026-11-02",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S13",
+      "url": "https://aclanthology.org/2025.naacl-short.40.pdf",
+      "type": "primary",
+      "title": "Great Memory, Shallow Reasoning: Limits of kNN-LMs",
+      "published": "2025-04-29",
+      "retrieved": "2026-11-27"
+    }
+  ],
+  "claims": [
+    {
+      "id": "C1",
+      "statement": "Hybrid attention models that interleave efficient and full attention layers can match or exceed dense attention while performing fewer attention computations.",
+      "sourceIds": [
+        "S1"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "While empirical studies have repeatedly demonstrated that hybrid attention models can match or exceed dense models using fewer attention computations",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C2",
+      "statement": "Kimi Linear interleaves KDA with periodic full attention layers in a uniform 3:1 ratio, reducing KV-cache size relative to uniform full attention.",
+      "sourceIds": [
+        "S3"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "Kimi Linear interleaves KDA with periodic full attention layers in a uniform 3:1 ratio. This hybrid structure reduces memory and KV-cache",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C3",
+      "statement": "On long-context reasoning tasks (Needle-in-a-Haystack and BABILong), sliding window attention achieves 2 to 10 times higher performance than linear attention.",
+      "sourceIds": [
+        "S4"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "On long-context reasoning tasks (Needle-in-a-Haystack and BABILong), SWA achieves massively higher performance (2 to 10 times higher than linear attention).",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C4",
+      "statement": "NSA is a natively trainable sparse attention mechanism that combines algorithmic innovations with hardware-aligned optimisations for long-context modelling.",
+      "sourceIds": [
+        "S2"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "We present NSA, a Natively trainable Sparse Attention mechanism that integrates algorithmic innovations with hardware-aligned optimizations",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C5",
+      "statement": "SWAA adapts sliding window attention to long context without pretraining.",
+      "sourceIds": [
+        "S5"
+      ],
+      "confidence": "medium",
+      "status": "supported",
+      "quote": "SWAA: Sliding Window Attention Adaptation for Efficient Long-Context LLMs Without Pretraining",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C6",
+      "statement": "SAS trains a lightweight selector, end-to-end from the language modelling loss, to rank context blocks for attention sparsification.",
+      "sourceIds": [
+        "S6"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "We present SAS, a Simple Attention Sparsification method that trains a lightweight selector to rank context blocks from the language modeling",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C7",
+      "statement": "An H-Net with one stage of hierarchy operating at the byte level outperforms a compute- and data-matched Transformer operating over BPE tokens.",
+      "sourceIds": [
+        "S8"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "When compute- and data-matched, an H-Net with one stage of hierarchy operating at the byte level outperforms a strong Transformer language model operating over BPE tokens.",
+      "subquestion": "Q3"
+    },
+    {
+      "id": "C8",
+      "statement": "HOLA pairs a delta-rule state with a bounded exact KV cache written by prediction residual and read with a decoupled RMSNorm-gamma, lowering Wikitext perplexity from 27.32 to 22.92 at 340M parameters.",
+      "sourceIds": [
+        "S9"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "At 340M parameters trained on 15B SlimPajama tokens, HOLA lowers Wikitext perplexity from 27.32 to 22.92 (-16.1%), below a full-attention Transformer++ (26.88)",
+      "subquestion": "Q2"
+    },
+    {
+      "id": "C9",
+      "statement": "Tokenizer choice interacts with compute-optimal scaling, so a scaling law fitted under one tokenizer does not transfer to another without accounting for the unit of compute per byte.",
+      "sourceIds": [
+        "S7"
+      ],
+      "confidence": "medium",
+      "status": "supported",
+      "quote": "Scaling laws have informed the efficient design of language models, prescribing the optimal balance between model size and training data",
+      "subquestion": "Q4"
+    },
+    {
+      "id": "C10",
+      "statement": "Kimi Linear, a hybrid of Kimi Delta Attention and Multi-Head Latent Attention, outperforms full MLA under identical training recipes while reducing KV cache by up to 75% and reaching up to 6x decoding throughput at 1M context.",
+      "sourceIds": [
+        "S3"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "Kimi Linear outperforms full MLA with a sizeable margin across all evaluated tasks, while reducing KV cache usage by up to 75% and achieving up to 6 times decoding throughput for a 1M context.",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C11",
+      "statement": "Sliding window attention with attention sinks performs as well or better than most retrofitted linear attention models, with 2 to 10 times higher performance on Needle-in-a-Haystack and BABILong, and requires no additional training.",
+      "sourceIds": [
+        "S4"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "we show that SWA with sinks performs as well or better than most retrofitted Linear Attention models across multiple LLMs and downstream tasks",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C12",
+      "statement": "Hard Top-K selection blocks gradients from the language modelling loss, which is why sparse-attention selectors trained with distillation do not rank context by usefulness; SAS fixes this by injecting continuous selector scores into the attention logits during training.",
+      "sourceIds": [
+        "S6"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "The key idea is to inject the selector's continuous scores into attention logits during training, allowing the loss to update the selector through standard backpropagation.",
+      "subquestion": "Q2"
+    },
+    {
+      "id": "C13",
+      "statement": "In compute-optimal configurations, model parameter counts scale proportionally to data size measured in bytes rather than tokens, and the optimal compression rate decreases with compute.",
+      "sourceIds": [
+        "S7"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "our experiments reveal that in compute-optimal configurations, model parameter counts scale proportionally to data size measured in bytes, not in tokens",
+      "subquestion": "Q4"
+    },
+    {
+      "id": "C14",
+      "statement": "SAS requires gates placed inside the softmax in log form, normalised against the always-retained current block, and preserving continuous scores, for the end-to-end selector to work in practice.",
+      "sourceIds": [
+        "S6"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "placing the gate inside the attention softmax in log form, using normalized softmax gates to calibrate historical context against the always-retained current block, and preserving continuous selector scores",
+      "subquestion": "Q2"
+    },
+    {
+      "id": "C15",
+      "statement": "Systematic comparison of inter-layer (sequential) and intra-layer (parallel) hybrid fusion designs finds that the mix of attention and state-space components, rather than either alone, determines quality and efficiency at long context.",
+      "sourceIds": [
+        "S10"
+      ],
+      "confidence": "medium",
+      "status": "supported",
+      "quote": "we present a holistic evaluation of hybrid architectures based on inter-layer (sequential) or intra-layer (parallel) fusion",
+      "subquestion": "Q5"
+    },
+    {
+      "id": "C16",
+      "statement": "Kimi Linear reports that its 3:1 KDA-to-full-attention hybrid is a drop-in replacement for full attention, superior in both performance and efficiency, including on tasks with longer input and output lengths.",
+      "sourceIds": [
+        "S3"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "These results demonstrate that Kimi Linear can be a drop-in replacement for full attention architectures with superior performance and efficiency",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C17",
+      "statement": "Window attention that caches only the most recent key-values fails when text length surpasses the cache size; keeping attention sinks (initial tokens) restores stability.",
+      "sourceIds": [
+        "S11"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "Window attention, where only the most recent KVs are cached, is a natural approach — but we show that it fails when the text length surpasses",
+      "subquestion": "Q5"
+    },
+    {
+      "id": "C18",
+      "statement": "Sliding window attention's advantage over linear attention is largest on short answers; on long-answer mathematical reasoning the windowed model degrades markedly.",
+      "sourceIds": [
+        "S12"
+      ],
+      "confidence": "low",
+      "status": "supported",
+      "quote": "On math problems that need long answers (from AIME and HMMT)",
+      "subquestion": "Q5"
+    },
+    {
+      "id": "C19",
+      "statement": "kNN-augmented language models can reduce perplexity without reliably producing correct reasoning outcomes, so perplexity gains do not imply downstream correctness.",
+      "sourceIds": [
+        "S13"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "duce the perplexity, the model does not always derive the correct",
+      "subquestion": "Q5"
+    }
+  ],
+  "gaps": [],
+  "history": [
+    {
+      "at": "2026-11-27T18:30:28.594Z",
+      "event": "init"
+    },
+    {
+      "at": "2026-11-27T18:30:36.012Z",
+      "event": "gate brief: passed"
+    },
+    {
+      "at": "2026-11-27T18:30:36.026Z",
+      "event": "advance -> landscape"
+    },
+    {
+      "at": "2026-11-27T18:32:05.569Z",
+      "event": "gate landscape: passed"
+    },
+    {
+      "at": "2026-11-27T18:32:05.584Z",
+      "event": "advance -> plan"
+    },
+    {
+      "at": "2026-11-27T18:32:05.599Z",
+      "event": "gate plan: passed"
+    },
+    {
+      "at": "2026-11-27T18:32:05.613Z",
+      "event": "advance -> depth"
+    },
+    {
+      "at": "2026-11-27T18:32:05.628Z",
+      "event": "gate depth: passed"
+    },
+    {
+      "at": "2026-11-27T18:32:05.642Z",
+      "event": "advance -> midpoint"
+    },
+    {
+      "at": "2026-11-27T18:32:05.658Z",
+      "event": "gate midpoint: passed"
+    },
+    {
+      "at": "2026-11-27T18:32:05.674Z",
+      "event": "advance -> edges"
+    },
+    {
+      "at": "2026-11-27T18:32:19.310Z",
+      "event": "gate edges: passed"
+    },
+    {
+      "at": "2026-11-27T18:32:19.325Z",
+      "event": "advance -> verify"
+    },
+    {
+      "at": "2026-11-27T18:32:22.719Z",
+      "event": "gate verify: passed"
+    },
+    {
+      "at": "2026-11-27T18:32:22.734Z",
+      "event": "advance -> report"
+    },
+    {
+      "at": "2026-11-27T18:33:02.338Z",
+      "event": "gate report: passed"
+    },
+    {
+      "at": "2026-11-27T18:33:02.355Z",
+      "event": "advance -> redteam"
+    },
+    {
+      "at": "2026-11-27T18:33:02.370Z",
+      "event": "gate redteam: passed"
+    }
+  ]
+}

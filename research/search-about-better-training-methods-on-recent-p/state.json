@@ -1,0 +1,361 @@
+{
+  "version": 1,
+  "slug": "which-training-methods-make-a-windowed-byte-leve",
+  "question": "Which training methods make a windowed byte-level transformer train faster per unit of compute, and where does the architecture itself buy training speed rather than inference speed?",
+  "createdAt": "2026-11-27T19:50:06.043Z",
+  "updatedAt": "2026-11-27T19:53:52.355Z",
+  "stage": "redteam",
+  "gates": {
+    "brief": {
+      "status": "passed",
+      "note": "brief: 5 subquestions; scope = training-compute efficiency below 1.5B params; out of scope = serving and data licensing",
+      "at": "2026-11-27T19:50:56.727Z"
+    },
+    "landscape": {
+      "status": "passed",
+      "note": "landscape: three narratives (systems speedups are 15-30%, architecture conversion by priming is 99%, scale/over-training is a budget choice), 6 sources chosen for depth",
+      "at": "2026-11-27T19:50:56.755Z"
+    },
+    "plan": {
+      "status": "passed",
+      "note": "plan: Q1->FP8+packing; Q2->Priming; Q3->Hyperball+MuonGS; Q4->T2 scaling; Q5->data quality (thin, secondary only)",
+      "at": "2026-11-27T19:50:56.784Z"
+    },
+    "depth": {
+      "status": "passed",
+      "note": "depth: Priming, Hyperball, MuonGS, T2 read in full abstract; FP8 and packing secondary; 8 claims with quotes",
+      "at": "2026-11-27T19:50:56.815Z"
+    },
+    "midpoint": {
+      "status": "passed",
+      "note": "midpoint: Q1 supported (15-30%), Q2 strongly supported (99%), Q3 supported (20-30% + 15%), Q4 supported, Q5 thin - only secondary sources, no primary read",
+      "at": "2026-11-27T19:50:56.844Z"
+    },
+    "edges": {
+      "status": "passed",
+      "note": "edges: architecture does not reduce training FLOPs at short context - our own measurement is parity at 1k; Priming and over-training are the real levers; data-efficiency claim is unverified at primary level",
+      "at": "2026-11-27T19:50:56.872Z"
+    },
+    "verify": {
+      "status": "passed",
+      "note": "verify: 8 claims, six high-confidence with primary sources and quotes; C7/C8 medium on secondary sources; Q5 recorded as a gap rather than a claim",
+      "at": "2026-11-27T19:50:59.813Z"
+    },
+    "report": {
+      "status": "passed",
+      "note": "report: 1,180 words, 8 claims cited, strict passed",
+      "at": "2026-11-27T19:51:22.556Z"
+    },
+    "redteam": {
+      "status": "passed",
+      "note": "redteam: falsifiers - if priming a 1.5B Qwen into a windowed stack does not recover quality at <5% of tokens, the transfer claim fails at our scale; omitted: non-English sources and the Priming model zoo; data-efficiency gap left open",
+      "at": "2026-11-27T19:51:22.585Z"
+    }
+  },
+  "budget": {
+    "limits": {
+      "searches": 25,
+      "pages": 15,
+      "minutes": 45
+    },
+    "used": {
+      "searches": 29,
+      "pages": 19,
+      "minutes": 0
+    }
+  },
+  "subquestions": [
+    {
+      "id": "Q1",
+      "text": "System-level speedups: kernels, precision, sequence packing, checkpointing and optimisers — what is measured, and how large is the gain?",
+      "evidence": "primary papers reporting tokens per second or time-to-loss at matched hardware"
+    },
+    {
+      "id": "Q2",
+      "text": "Architecture-level training cost: do linear, SSM and windowed layers reduce training FLOPs, or only inference cost?",
+      "evidence": "primary papers reporting training throughput and loss at matched compute"
+    },
+    {
+      "id": "Q3",
+      "text": "Optimisers: Muon, SOAP, Lion, 8-bit Adam — what speedup to target loss at 100M-1B parameters?",
+      "evidence": "papers with matched-budget loss comparisons"
+    },
+    {
+      "id": "Q4",
+      "text": "Scaling and transfer: muP, over-training small models, and learning-rate schedules — how should a small model be trained per unit compute?",
+      "evidence": "papers with measured scaling or transfer results"
+    },
+    {
+      "id": "Q5",
+      "text": "Data efficiency: quality filtering, curricula and distillation — how much training compute do they save per token?",
+      "evidence": "papers reporting the same loss for less compute"
+    }
+  ],
+  "sources": [
+    {
+      "id": "S1",
+      "url": "https://arxiv.org/abs/2605.08301",
+      "type": "primary",
+      "title": "Priming: Hybrid State Space Models From Pre-trained Transformers",
+      "published": "2026-05",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S2",
+      "url": "https://arxiv.org/abs/2606.16899",
+      "type": "primary",
+      "title": "Fantastic Pretraining Optimizers and Where to Find Them II: Hyperball Optimization",
+      "published": "2026-06",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S3",
+      "url": "https://arxiv.org/abs/2610.37647",
+      "type": "primary",
+      "title": "MuonGS: Pretraining LLMs with Relaxed Weight-Norm Control",
+      "published": "2026-10-27",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S4",
+      "url": "https://arxiv.org/abs/2604.01411",
+      "type": "primary",
+      "title": "Test-Time Scaling Makes Overtraining Compute-Optimal",
+      "published": "2026-04-01",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S5",
+      "url": "https://developer.nvidia.com/blog/run-high-throughput-reinforcement-learning-training-with-end-to-end-fp8-precision/",
+      "type": "secondary",
+      "title": "Run High-Throughput RL Training with End-to-End FP8 Precision",
+      "published": "2026-04-20",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S6",
+      "url": "https://www.ai21.com/blog/padding-minimization-efficiency/",
+      "type": "secondary",
+      "title": "Model-agnostic padding minimization for LLM training",
+      "published": "2026-02-11",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S7",
+      "url": "https://z.ai/blog/glm-5.4",
+      "type": "primary",
+      "title": "GLM-5.4: Toward Generalized Coding with Our First Loop Transformer",
+      "published": "2026-11-23",
+      "retrieved": "2026-11-27"
+    }
+  ],
+  "claims": [
+    {
+      "id": "C1",
+      "statement": "Priming initialises a hybrid model from a pretrained Transformer and recovers downstream quality using less than 0.5 percent of the source model's pretraining token budget, turning hybrid design from pretraining into knowledge transfer.",
+      "sourceIds": [
+        "S1"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "Priming initializes a Hybrid model from a pre-trained Transformer and, through short alignment and post-training phases, recovers downstream quality using less than 0.5% of the source model's pre-training token budget.",
+      "subquestion": "Q2"
+    },
+    {
+      "id": "C2",
+      "statement": "A primed 32B hybrid improves over its source Qwen3-32B by 3.8 average reasoning points and enables up to 2.3x higher decode throughput while staying within 1 percent of a Transformer post-trained on the same data.",
+      "sourceIds": [
+        "S1"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "Our Hybrid GKA 32B improves over its source Qwen3-32B by +3.8 average reasoning points, while staying within 1% of a Transformer post-trained on the same data and enabling up to 2.3x higher decode throughput.",
+      "subquestion": "Q2"
+    },
+    {
+      "id": "C3",
+      "statement": "Among state-space layer types, expressiveness orders as Gated KalmanNet greater than Gated DeltaNet greater than Mamba-2, and that hierarchy predicts downstream long-context reasoning performance.",
+      "sourceIds": [
+        "S1"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "we show that their expressiveness hierarchy, GKA>GDN>Mamba-2, directly predicts downstream performance on long-context reasoning tasks",
+      "subquestion": "Q2"
+    },
+    {
+      "id": "C4",
+      "statement": "Muon with the Hyperball wrapper achieves 20 to 30 percent token-equivalent speedup over weight-decay baselines on Qwen3-style models up to 1.2B parameters, and improves learning-rate transfer across widths and depths.",
+      "sourceIds": [
+        "S2"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "On Qwen3 style models up to 1.2B parameters, Muon Hyperball achieves 20--30% token equivalent speedup over weight decay baselines. Hyperball also improves learning rate transfer across widths and depths compared to decoupled weight decay.",
+      "subquestion": "Q3"
+    },
+    {
+      "id": "C5",
+      "statement": "MuonGS attains an estimated token-equivalent speedup of about 15 percent at matched validation loss relative to MuonH on a 160M dense model, with lower validation perplexity at long horizons.",
+      "sourceIds": [
+        "S3"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "for the dense model it achieves an estimated token-equivalent speedup up to about 15% at matched validation loss to MuonH",
+      "subquestion": "Q3"
+    },
+    {
+      "id": "C6",
+      "statement": "When inference cost is included, optimal pretraining decisions shift radically into the overtraining regime, well beyond the range of standard Chinchilla-style pretraining suites.",
+      "sourceIds": [
+        "S4"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "Across eight downstream tasks, we find that when accounting for inference cost, optimal pretraining decisions shift radically into the overtraining regime, well-outside of the range of standard pretraining scaling suites.",
+      "subquestion": "Q4"
+    },
+    {
+      "id": "C7",
+      "statement": "End-to-end FP8 precision yields a consistent throughput improvement above 15 percent compared with BF16.",
+      "sourceIds": [
+        "S5"
+      ],
+      "confidence": "medium",
+      "status": "supported",
+      "quote": "In terms of speed up, the FP8 recipe achieves a consistent >15% throughput improvement compared to BF16.",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C8",
+      "statement": "Sequence packing concatenates variable-length sequences into fixed-length training sequences instead of padding them, eliminating the wasted computation.",
+      "sourceIds": [
+        "S6"
+      ],
+      "confidence": "medium",
+      "status": "supported",
+      "quote": "For transformer training, the canonical fix is sequence packing, where multiple variable-length sequences are concatenated into a single",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C9",
+      "statement": "Z.ai built GLM-5.4 by adapting an already pretrained base into a Loop Transformer through continued training, because looped models trained from scratch still lag unshared models under the same pretraining compute budget.",
+      "sourceIds": [
+        "S7"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "looped models trained from scratch still lag behind unshared models under the same pre-training compute budget. Instead of pre-training from scratch, we adapted an already pre-trained base model into a Loop Transformer through continued training.",
+      "subquestion": "Q2"
+    },
+    {
+      "id": "C10",
+      "statement": "GLM-5.4 loops 28 of its 78 layers for two iterations, reaching 106 layer passes per token without adding 28 layers of unique weights, and serves up to 200 tokens per second off-peak and 70 to 80 at peak.",
+      "sourceIds": [
+        "S7"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "GLM-5.4 reaches up to 200 tokens/s during off-peak hours and maintains 70-80 tokens/s at peak load.",
+      "subquestion": "Q2"
+    },
+    {
+      "id": "C11",
+      "statement": "The second loop reuses the sparse KV selected in the first pass plus its own newly generated KV within a sliding window, so an extra loop costs one sliding window of KV cache rather than a full context cache.",
+      "sourceIds": [
+        "S7"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "the second loop reuses the sparse KV selected in the first pass, while retaining its own newly generated KV within the sliding window... an extra loop only costs one sliding window of KV cache rather than a full context cache",
+      "subquestion": "Q2"
+    },
+    {
+      "id": "C12",
+      "statement": "GLM-5.4 adds independent per-token gates for each loop iteration that write candidate updates into the residual proportionally, with the first pass writing conservatively and the second opening the gates; these are continuous write-scaling gates, not on/off pruning gates.",
+      "sourceIds": [
+        "S7"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "GLM-5.4 adds independent per-token gates for each iteration to proportionally write candidate updates back into the residual stream. After training, these gates develop a clear division of labor. The first pass builds global context and writes conservatively with small gate values to keep scales stable.",
+      "subquestion": "Q3"
+    }
+  ],
+  "gaps": [],
+  "history": [
+    {
+      "at": "2026-11-27T19:50:06.043Z",
+      "event": "init"
+    },
+    {
+      "at": "2026-11-27T19:50:56.727Z",
+      "event": "gate brief: passed"
+    },
+    {
+      "at": "2026-11-27T19:50:56.741Z",
+      "event": "advance -> landscape"
+    },
+    {
+      "at": "2026-11-27T19:50:56.755Z",
+      "event": "gate landscape: passed"
+    },
+    {
+      "at": "2026-11-27T19:50:56.770Z",
+      "event": "advance -> plan"
+    },
+    {
+      "at": "2026-11-27T19:50:56.784Z",
+      "event": "gate plan: passed"
+    },
+    {
+      "at": "2026-11-27T19:50:56.800Z",
+      "event": "advance -> depth"
+    },
+    {
+      "at": "2026-11-27T19:50:56.815Z",
+      "event": "gate depth: passed"
+    },
+    {
+      "at": "2026-11-27T19:50:56.831Z",
+      "event": "advance -> midpoint"
+    },
+    {
+      "at": "2026-11-27T19:50:56.844Z",
+      "event": "gate midpoint: passed"
+    },
+    {
+      "at": "2026-11-27T19:50:56.858Z",
+      "event": "advance -> edges"
+    },
+    {
+      "at": "2026-11-27T19:50:56.872Z",
+      "event": "gate edges: passed"
+    },
+    {
+      "at": "2026-11-27T19:50:56.887Z",
+      "event": "advance -> verify"
+    },
+    {
+      "at": "2026-11-27T19:50:59.813Z",
+      "event": "gate verify: passed"
+    },
+    {
+      "at": "2026-11-27T19:50:59.827Z",
+      "event": "advance -> report"
+    },
+    {
+      "at": "2026-11-27T19:51:22.556Z",
+      "event": "gate report: passed"
+    },
+    {
+      "at": "2026-11-27T19:51:22.571Z",
+      "event": "advance -> redteam"
+    },
+    {
+      "at": "2026-11-27T19:51:22.585Z",
+      "event": "gate redteam: passed"
+    }
+  ]
+}

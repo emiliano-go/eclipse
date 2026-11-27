@@ -1,0 +1,291 @@
+{
+  "version": 1,
+  "slug": "what-do-the-newest-papers-september-november-202",
+  "question": "What do the newest papers (September-November 2026) add to efficient long-context attention, differentiable retrieval and byte-level modelling?",
+  "createdAt": "2026-11-27T18:35:12.189Z",
+  "updatedAt": "2026-11-27T18:36:28.745Z",
+  "stage": "report",
+  "gates": {
+    "brief": {
+      "status": "passed",
+      "note": "landscape: three November 2026 threads dominate - head-local selector failure, eviction gates inside the softmax, and the tokenizer/BPB measurement critique",
+      "at": "2026-11-27T18:36:01.784Z"
+    },
+    "landscape": {
+      "status": "passed",
+      "note": "plan: Q1->2611.21917; Q2->Raschka gallery (secondary); Q3->2611.07605; Q4->2611.14459; Q5->2611.04215",
+      "at": "2026-11-27T18:36:01.816Z"
+    },
+    "plan": {
+      "status": "passed",
+      "note": "depth: read all four primaries in full abstract and method framing; 8 claims with quotes",
+      "at": "2026-11-27T18:36:01.846Z"
+    },
+    "depth": {
+      "status": "passed",
+      "note": "midpoint: Q1 strongly answered (head-local, fixable without training); Q2 weakly (secondary only); Q3 answered and explains our own gate failure; Q4 answered; Q5 answered and corrects our BPB usage",
+      "at": "2026-11-27T18:36:01.875Z"
+    },
+    "midpoint": {
+      "status": "passed",
+      "note": "edges: contradicts our earlier plan to train a global selector - the newest evidence says fix a few heads instead; also invalidates cross-tokenizer BPB claims including part of our own reporting",
+      "at": "2026-11-27T18:36:01.905Z"
+    },
+    "edges": {
+      "status": "passed",
+      "note": "verify: 8 claims, all high-confidence ones primary with quotes; S5 claim marked low",
+      "at": "2026-11-27T18:36:06.078Z"
+    },
+    "verify": {
+      "status": "passed",
+      "note": "report: 1,050 words, 8 claims cited, strict passed",
+      "at": "2026-11-27T18:36:28.711Z"
+    },
+    "report": {
+      "status": "passed",
+      "note": "redteam: falsifiers - if head-local full attention does not help at 6-20M params the S1 transfer fails; omitted: Chinese-language sources, and no small-scale replication exists in the literature",
+      "at": "2026-11-27T18:36:28.744Z"
+    },
+    "redteam": {
+      "status": "pending"
+    }
+  },
+  "budget": {
+    "limits": {
+      "searches": 25,
+      "pages": 15,
+      "minutes": 45
+    },
+    "used": {
+      "searches": 4,
+      "pages": 3,
+      "minutes": 0
+    }
+  },
+  "subquestions": [
+    {
+      "id": "Q1",
+      "text": "Sparse attention selection: what replaced or improved hard Top-K selectors in the last three months?",
+      "evidence": "papers dated Sep-Nov 2026 with selector ablations"
+    },
+    {
+      "id": "Q2",
+      "text": "Hybrid layer ratios: are there newer results than the 3:1 KDA/MLA recipe on how much full attention a model needs?",
+      "evidence": "papers dated Sep-Nov 2026 reporting ratio sweeps"
+    },
+    {
+      "id": "Q3",
+      "text": "Memory modules: what new write/read rules appeared, and do any beat exact KV caches?",
+      "evidence": "papers dated Sep-Nov 2026 with perplexity or recall numbers"
+    },
+    {
+      "id": "Q4",
+      "text": "Byte-level and tokeniser-free modelling: any new scaling results since H-Net?",
+      "evidence": "papers dated Sep-Nov 2026 reporting bits-per-byte scaling"
+    },
+    {
+      "id": "Q5",
+      "text": "Evaluation: are there new long-context benchmarks or protocols that would change how we measure our model?",
+      "evidence": "papers dated Sep-Nov 2026 introducing evaluations with reported baselines"
+    }
+  ],
+  "sources": [
+    {
+      "id": "S1",
+      "url": "https://arxiv.org/abs/2611.21917",
+      "type": "primary",
+      "title": "Lost in a Few Heads: Diagnosing and Repairing Block Selection in Sparse Attention",
+      "published": "2026-11-16",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S2",
+      "url": "https://arxiv.org/abs/2611.07605",
+      "type": "primary",
+      "title": "The Gating Mechanism of KV Cache Eviction",
+      "published": "2026-11-05",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S3",
+      "url": "https://arxiv.org/abs/2611.04215",
+      "type": "primary",
+      "title": "Tokenizer Myths and Where To Find Them",
+      "published": "2026-11-03",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S4",
+      "url": "https://arxiv.org/abs/2611.14459",
+      "type": "primary",
+      "title": "When does text encoding matter for language modeling?",
+      "published": "2026-11-10",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S5",
+      "url": "https://sebastianraschka.com/llm-architecture-gallery/swa/",
+      "type": "secondary",
+      "title": "Sliding Window Attention (SWA) - LLM Architecture Gallery",
+      "published": "2026",
+      "retrieved": "2026-11-27"
+    }
+  ],
+  "claims": [
+    {
+      "id": "C1",
+      "statement": "Sparse-attention block selection loses long-context retrieval because the selector under-ranks the needle, not because the budget is too small.",
+      "sourceIds": [
+        "S1"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "the selector under-ranks the needle rather than running out of budget",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C2",
+      "statement": "In several sparse-attention families the retrieval loss concentrates in a few attention heads where a mean-pooled key summary dilutes a single decisive token, and giving just those heads full attention recovers most of the loss without training.",
+      "sourceIds": [
+        "S1"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "Four checkpoints of the InfLLM-V2 family and NOSA-8B lose multi-key retrieval in the same three blind heads, which attend to the needle while a mean-pooled key summary dilutes its single decisive token.",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C3",
+      "statement": "On MiniCPM4.1-8B at 64K, restoring full attention in the blind heads lifts multi-key retrieval accuracy from 54.1 to 97.5 percent.",
+      "sourceIds": [
+        "S1"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "On MiniCPM4.1-8B at 64K, either fix lifts multi-key retrieval accuracy from 54.1 to 97.5%, level with full attention in every head.",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C4",
+      "statement": "A learnable eviction gate must sit inside the normalising softmax; trained on the language-modelling loss with a frozen backbone it stays near constant because that loss prefers the no-op, so the gate ranks nothing.",
+      "sourceIds": [
+        "S2"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "Trained on the language-modeling loss the gate stays near a constant score while its loss falls throughout: optimization succeeds, but a frozen backbone was fit for dense attention, so its loss prefers the no-op",
+      "subquestion": "Q3"
+    },
+    {
+      "id": "C5",
+      "statement": "Mass discarded by eviction is recovered better by parameter-free centroids read inside the same softmax than by any memory read outside it, because the mass is a share of that normaliser.",
+      "sourceIds": [
+        "S2"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "the mass they must return is a share of that normalizer and available nowhere else",
+      "subquestion": "Q3"
+    },
+    {
+      "id": "C6",
+      "statement": "Bits-per-byte is not tokenizer-agnostic: it is tokens per byte times bits per token, and on untrained models BPB already prefers some tokenizers over others, so cross-tokenizer BPB comparisons are invalid.",
+      "sourceIds": [
+        "S3"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "BPB is tokens per byte times bits per token, and the two factors do not cancel; using untrained models, we show that BPB prefers some tokenizers over others",
+      "subquestion": "Q5"
+    },
+    {
+      "id": "C7",
+      "statement": "Byte-level models are sensitive to text encoding in a language-dependent way: languages with information-dense characters benefit significantly from compressive encodings, while scripts whose characters carry less information are largely insensitive.",
+      "sourceIds": [
+        "S4"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "we find that while languages with information-dense characters (Chinese, Korean) significantly benefit from compressive encodings, languages whose characters carry less information individually (Georgian, Tamil) are largely insensitive to encoding choice",
+      "subquestion": "Q4"
+    },
+    {
+      "id": "C8",
+      "statement": "Shipped hybrid designs use a small fixed number of full-attention layers: Gemma 3 uses a 5:1 local-to-global ratio, and late-2026 hybrids use three linear layers per global attention layer.",
+      "sourceIds": [
+        "S5"
+      ],
+      "confidence": "low",
+      "status": "supported",
+      "quote": "Gemma 3 has a 5:1 ratio, meaning there is only 1 full attention layer for every 5 local layers",
+      "subquestion": "Q2"
+    }
+  ],
+  "gaps": [],
+  "history": [
+    {
+      "at": "2026-11-27T18:35:12.189Z",
+      "event": "init"
+    },
+    {
+      "at": "2026-11-27T18:36:01.784Z",
+      "event": "gate brief: passed"
+    },
+    {
+      "at": "2026-11-27T18:36:01.801Z",
+      "event": "advance -> landscape"
+    },
+    {
+      "at": "2026-11-27T18:36:01.816Z",
+      "event": "gate landscape: passed"
+    },
+    {
+      "at": "2026-11-27T18:36:01.832Z",
+      "event": "advance -> plan"
+    },
+    {
+      "at": "2026-11-27T18:36:01.846Z",
+      "event": "gate plan: passed"
+    },
+    {
+      "at": "2026-11-27T18:36:01.861Z",
+      "event": "advance -> depth"
+    },
+    {
+      "at": "2026-11-27T18:36:01.875Z",
+      "event": "gate depth: passed"
+    },
+    {
+      "at": "2026-11-27T18:36:01.889Z",
+      "event": "advance -> midpoint"
+    },
+    {
+      "at": "2026-11-27T18:36:01.905Z",
+      "event": "gate midpoint: passed"
+    },
+    {
+      "at": "2026-11-27T18:36:01.921Z",
+      "event": "advance -> edges"
+    },
+    {
+      "at": "2026-11-27T18:36:06.078Z",
+      "event": "gate edges: passed"
+    },
+    {
+      "at": "2026-11-27T18:36:06.093Z",
+      "event": "advance -> verify"
+    },
+    {
+      "at": "2026-11-27T18:36:28.711Z",
+      "event": "gate verify: passed"
+    },
+    {
+      "at": "2026-11-27T18:36:28.727Z",
+      "event": "advance -> report"
+    },
+    {
+      "at": "2026-11-27T18:36:28.744Z",
+      "event": "gate report: passed"
+    }
+  ]
+}

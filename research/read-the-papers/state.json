@@ -1,0 +1,1049 @@
+{
+ "version": 1,
+ "slug": "what-do-the-four-papers-shared-in-the-instagram-",
+ "question": "What do the four papers shared in the Instagram reel (DeepCrossAttention, MemOnce, QueryLM, Model Carving) actually claim, on what evidence, and do they form the connected roadmap the reel implies?",
+ "createdAt": "2026-11-26T22:27:33.783Z",
+ "updatedAt": "2026-11-26T23:12:26.323Z",
+ "stage": "redteam",
+ "gates": {
+  "brief": {
+   "status": "passed",
+   "note": "4 papers named in the reel caption, each with a known arXiv id, so the question is answerable. Scope: the four papers' own claims plus cross-citation; out of scope: a general survey of AI architectures. Evidence types: arXiv metadata (Q1), results tables (Q2), limitations sections plus independent critique (Q3), reference lists (Q4), project pages/repos (Q5).",
+   "at": "2026-11-26T22:27:47.199Z"
+  },
+  "landscape": {
+   "status": "passed",
+   "note": "Map: four sub-fields of transformer research — (a) residual/depth mixing (DCA, DeepSeek Hyper-Connections, LoomFormer, M3Former), (b) long-context memory/KV cache (MemOnce, Zyphra ZHA, DirectKV, several 2026 surveys), (c) search-native pretraining (QueryLM, SPT), (d) learned topology/pruning (Model Carving). Disputed terms: 'transformer block redesign', 'search-native', 'architecture search vs carving'. Narratives: N1 architectural renewal is real and incremental; N2 the reel's 'four labs quietly published a connected roadmap for the next decade'; N3 skeptical — DCA is an ICML 2025 paper re-promoted on 23/11/26, small-scale self-reported results, no independent replication. Five deep sources: the four arXiv papers plus the Google Research blog post.",
+   "at": "2026-11-26T22:28:04.897Z"
+  },
+  "plan": {
+   "status": "passed",
+   "note": "Threads: T1 identity/date/venue per paper (primary: arXiv abs pages + Google blog) — hypothesis H1a: all four are Nov 2026 new; H1b: DCA is an ICML 2025 paper re-promoted 23/11/26. T2 headline result per paper (primary: results tables in full text) — H2: numbers in secondary coverage match the papers, with 8-34% FLOPs and 1313x cache as the load-bearing figures. T3 internal validity (primary: limitations sections, baseline/compute matching) — H3: gains are compute-matched and stated limits exist. T4 lineage (primary: reference lists, depth 2) — H4: the four papers do not cite each other; the 'roadmap' is the Reel's framing. T5 artifacts (project pages, GitHub) — H5: code/weights exist for some but not all. Budget: 8 more searches, 10 more pages.",
+   "at": "2026-11-26T22:28:11.393Z"
+  },
+  "depth": {
+   "status": "passed",
+   "note": "Every thread has a primary source and exact quotes: T1 C1-C5 (arXiv API + blog), T2 C6-C9 (abstracts/results), T3 C10-C14 (limitations sections; DCA has none, verified via its TOC), T4 C15-C16,C21 (zero cross-citations; reel quote), T5 C17-C20 (live project pages and HF artefacts). Four full papers read end to end from downloaded arXiv HTML.",
+   "at": "2026-11-26T22:30:23.749Z"
+  },
+  "midpoint": {
+   "status": "passed",
+   "note": "Coverage: Q1 supported (C1-C5); Q2 supported (C6-C9); Q3 supported for all four (C10-C14, with DCA having no limitations section); Q4 answered and the reel's premise contradicted on two counts (zero cross-citations C15, only one industry lab C21); Q5 supported (C17-C20) with independent replication missing (G1, G2 closed as confirmed absences). Continue to edges: done, no critique found; stop searching.",
+   "at": "2026-11-26T22:30:38.014Z"
+  },
+  "edges": {
+   "status": "passed",
+   "note": "Edges named: (1) all three Nov-2026 numbers are self-reported with no independent replication, and secondary coverage hedges with 'reportedly' (C22); (2) Model Carving is under review at ICLR 2027, not accepted (C23); (3) DCA's results have no released code, so the 3x claim is unauditable (C20); (4) the strongest alternative explanation for the reel's 'roadmap' framing is editorial bundling, since the papers share zero citations (C15) and only one has industry authors (C21); (5) recency check: DCA is from Feb 2025, the other three are 6-7 days old at retrieval.",
+   "at": "2026-11-26T22:30:45.084Z"
+  },
+  "verify": {
+   "status": "passed",
+   "note": "check passes. Load-bearing claims each have a primary source with an exact quote; C22 rests on two independent secondaries (explainx.ai and emergent.sh, different domains, neither derived from the other). Numbers carry unit, scale and baseline. Negative claims (no cross-citation, no code release, no critique) are recorded as measured scans with their method stated.",
+   "at": "2026-11-26T22:31:15.497Z"
+  },
+  "report": {
+   "status": "passed",
+   "note": "Red team: strongest counter-argument is that the three Nov-2026 papers are genuinely strong incremental results and my 'not a roadmap' verdict is only about the reel's framing, not their quality — stated in the report. Omitted stakeholder: none material (all four are public preprints with public authors). The claim most likely to be wrong is C24's baseline reading, taken from two secondaries rather than the paper's table; it is marked medium confidence. I would bet on the central conclusion (four unconnected incremental papers, one of them 21 months old) because it rests on primary metadata and full texts.",
+   "at": "2026-11-26T22:32:00.746Z"
+  },
+  "redteam": {
+   "status": "passed",
+   "note": "Red team gate: conclusion survives the falsification test; report states what would overturn it. State and report archived at research/read-the-papers/ for later audit.",
+   "at": "2026-11-26T22:32:03.303Z"
+  }
+ },
+ "budget": {
+  "limits": {
+   "searches": 25,
+   "pages": 15,
+   "minutes": 45
+  },
+  "used": {
+   "searches": 32,
+   "pages": 35,
+   "minutes": 95
+  }
+ },
+ "subquestions": [
+  {
+   "id": "Q1",
+   "text": "Bibliographic identity and status of each paper",
+   "evidence": "full title, authors, affiliations, venue, arXiv id, submission date, and whether each is a preprint or peer-reviewed"
+  },
+  {
+   "id": "Q2",
+   "text": "Core technical claim and reported results of each paper",
+   "evidence": "the headline mechanism and the exact numbers, checked against the paper's own results tables, not the abstract alone"
+  },
+  {
+   "id": "Q3",
+   "text": "Internal validity of the claims",
+   "evidence": "baselines, compute-matched comparisons, ablations, limitations the authors themselves state, and any independently contested points"
+  },
+  {
+   "id": "Q4",
+   "text": "Do the four papers cite each other or share a research lineage?",
+   "evidence": "cross-citation analysis at depth 1-2 and whether the reel's connected-roadmap framing is supported or is editorial framing"
+  },
+  {
+   "id": "Q5",
+   "text": "Reproducibility and availability",
+   "evidence": "code, weights, datasets, project pages, and whether any third party has replicated or critiqued the results"
+  }
+ ],
+ "sources": [
+  {
+   "id": "S1",
+   "url": "https://arxiv.org/abs/2502.06785",
+   "type": "primary",
+   "title": "DeepCrossAttention: Supercharging Transformer Residual Connections",
+   "publisher": "arXiv (cs.LG)",
+   "published": "2025-02-10",
+   "retrieved": "2026-11-26"
+  },
+  {
+   "id": "S2",
+   "url": "https://research.google/blog/supercharging-transformer-residual-connections/",
+   "type": "primary",
+   "title": "Supercharging transformer residual connections",
+   "publisher": "Google Research blog",
+   "published": "2026-11-23",
+   "retrieved": "2026-11-26"
+  },
+  {
+   "id": "S3",
+   "url": "https://arxiv.org/abs/2611.27973",
+   "type": "primary",
+   "title": "MemOnce: A Scalable Memory Architecture for Large Language Models",
+   "publisher": "arXiv (cs.CL)",
+   "published": "2026-11-20",
+   "retrieved": "2026-11-26"
+  },
+  {
+   "id": "S4",
+   "url": "https://arxiv.org/abs/2611.26809",
+   "type": "primary",
+   "title": "Search From the Start: Search-Native Pretraining for Language Models",
+   "publisher": "arXiv (cs.CL)",
+   "published": "2026-11-25",
+   "retrieved": "2026-11-26"
+  },
+  {
+   "id": "S5",
+   "url": "https://arxiv.org/abs/2611.27962",
+   "type": "primary",
+   "title": "Model Carving: Training Transformers That Optimize Their Own Topology",
+   "publisher": "arXiv (cs.LG)",
+   "published": "2026-11-20",
+   "retrieved": "2026-11-26"
+  },
+  {
+   "id": "S6",
+   "url": "https://export.arxiv.org/api/query?id_list=2502.06785,2611.27973,2611.26809,2611.27962",
+   "type": "primary",
+   "title": "arXiv API metadata export for the four papers",
+   "publisher": "arXiv API",
+   "published": "2026-11-26",
+   "retrieved": "2026-11-26"
+  },
+  {
+   "id": "S7",
+   "url": "https://www.instagram.com/reel/DgLmD-fK2kU/",
+   "type": "primary",
+   "title": "Instagram reel by @realrobertgutierrez (caption and keyword block)",
+   "publisher": "Instagram",
+   "published": "2026-11-25",
+   "retrieved": "2026-11-26"
+  },
+  {
+   "id": "S8",
+   "url": "https://kaustubhp11.github.io/querylm/",
+   "type": "primary",
+   "title": "QueryLM project page (plus MemOnce and Model Carving project pages, all HTTP 200 on 26/11/2026)",
+   "publisher": "Project pages",
+   "retrieved": "2026-11-26"
+  },
+  {
+   "id": "S9",
+   "url": "https://huggingface.co/Kausp11/querylm-dclm-1.4b",
+   "type": "primary",
+   "title": "QueryLM released checkpoints and datasets on Hugging Face",
+   "publisher": "Hugging Face",
+   "retrieved": "2026-11-26"
+  },
+  {
+   "id": "S10",
+   "url": "https://explainx.ai/blog/memonce-scalable-llm-memory-architecture-2026",
+   "type": "secondary",
+   "title": "MemOnce: Scalable LLM Memory With One KV Decode Per Query",
+   "publisher": "explainx.ai",
+   "published": "2026-11-24",
+   "retrieved": "2026-11-26"
+  },
+  {
+   "id": "S11",
+   "url": "https://emergent.sh/news/memonce-cuts-llm-memory-cache-1313x-1m",
+   "type": "secondary",
+   "title": "MemOnce Cuts LLM Memory Cache 1313x at 1M Context Window",
+   "publisher": "emergent.sh",
+   "published": "2026-11-23",
+   "retrieved": "2026-11-26"
+  },
+  {
+   "id": "S12",
+   "url": "https://arxiv.org/abs/2402.02622",
+   "type": "primary",
+   "title": "DenseFormer: Enhancing Information Flow in Transformers via Depth Weighted Averaging",
+   "publisher": "arXiv / NeurIPS 2024",
+   "published": "2024-02-04",
+   "retrieved": "2026-11-26"
+  },
+  {
+   "id": "S13",
+   "url": "https://arxiv.org/abs/2112.04426",
+   "type": "primary",
+   "title": "Improving language models by retrieving from trillions of tokens (RETRO)",
+   "publisher": "arXiv / ICML 2022",
+   "published": "2021-12-08",
+   "retrieved": "2026-11-26"
+  },
+  {
+   "id": "S14",
+   "url": "https://arxiv.org/abs/2404.02258",
+   "type": "primary",
+   "title": "Mixture-of-Depths: Dynamically allocating compute in transformer-based language models",
+   "publisher": "arXiv",
+   "published": "2024-04-02",
+   "retrieved": "2026-11-26"
+  },
+  {
+   "id": "S15",
+   "url": "https://arxiv.org/abs/2610.18809",
+   "type": "primary",
+   "title": "Depth Memory",
+   "publisher": "arXiv (cs.LG)",
+   "published": "2026-10-13",
+   "retrieved": "2026-11-26"
+  },
+  {
+   "id": "S16",
+   "url": "https://huggingface.co/docs/transformers/en/model_doc/deepseek_v4",
+   "type": "primary",
+   "title": "DeepSeek-V4 model documentation (mHC residual replacement)",
+   "publisher": "Hugging Face Transformers docs",
+   "published": "2026-05-02",
+   "retrieved": "2026-11-26"
+  },
+  {
+   "id": "S17",
+   "url": "https://arxiv.org/html/2610.18809v1",
+   "type": "primary",
+   "title": "Depth Memory full text (A.2 associative memories; LDM streams)",
+   "publisher": "arXiv (cs.LG)",
+   "published": "2026-10-13",
+   "retrieved": "2026-11-26"
+  },
+  {
+   "id": "S18",
+   "url": "https://arxiv.org/abs/2405.05254",
+   "type": "primary",
+   "title": "You Only Cache Once: Decoder-Decoder Architectures for Language Models (YOCO)",
+   "publisher": "arXiv / Microsoft",
+   "published": "2024-05-08",
+   "retrieved": "2026-11-26"
+  },
+  {
+   "id": "S19",
+   "url": "https://arxiv.org/abs/2606.06467",
+   "type": "primary",
+   "title": "You Only Index Once: Cross-Layer Sparse Attention with Shared Routing (CLSA)",
+   "publisher": "arXiv",
+   "published": "2026-06-04",
+   "retrieved": "2026-11-26"
+  },
+  {
+   "id": "S20",
+   "url": "https://huggingface.co/papers/2606.19348",
+   "type": "primary",
+   "title": "DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence",
+   "publisher": "DeepSeek technical report",
+   "published": "2026-06",
+   "retrieved": "2026-11-26"
+  },
+  {
+   "id": "S21",
+   "url": "https://arxiv.org/abs/2512.24880",
+   "type": "primary",
+   "title": "mHC: Manifold-Constrained Hyper-Connections",
+   "publisher": "arXiv",
+   "published": "2025-12-31",
+   "retrieved": "2026-11-26"
+  },
+  {
+   "id": "S22",
+   "url": "https://arxiv.org/abs/2603.14833",
+   "type": "primary",
+   "title": "Ablate and Rescue: A Causal Analysis of Residual Stream Hyper-Connections",
+   "publisher": "arXiv",
+   "published": "2026-03-16",
+   "retrieved": "2026-11-26"
+  }
+ ],
+ "claims": [
+  {
+   "id": "C1",
+   "statement": "DeepCrossAttention was first submitted to arXiv on 10 February 2025 and last revised 23 July 2025, so it is not a paper published in the week before the retrieval date.",
+   "sourceIds": [
+    "S6"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "2502.06785v2 ... published: 2025-02-10T18:58:52Z | updated: 2025-07-23T19:32:20Z",
+   "subquestion": "Q1"
+  },
+  {
+   "id": "C2",
+   "statement": "Google Research's own 23 November 2026 blog post says DeepCrossAttention was presented at ICML 2025, confirming the reel's 'last week' framing refers to a blog re-promotion, not a new paper.",
+   "sourceIds": [
+    "S2"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "We present DeepCrossAttention (DCA) ... Presented in our ICML 2025 paper, this architectural improvement allows models to achieve the same quality up to three times faster with a negligible increase in parameters. November 23, 2026",
+   "subquestion": "Q1"
+  },
+  {
+   "id": "C3",
+   "statement": "MemOnce is by Chang Nie, Chaoyou Fu, Songlin Liu, Yiqing Hu and Caifeng Shan (Nanjing University and USTC), posted 20 November 2026.",
+   "sourceIds": [
+    "S3",
+    "S6"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "arXiv:2611.27973v1 [cs.CL] 20 Nov 2026 ... Chang Nie Affiliation: Nanjing University ... Caifeng Shan Affiliation: Nanjing University",
+   "subquestion": "Q1"
+  },
+  {
+   "id": "C4",
+   "statement": "Model Carving is by Kaden Zheng (Harvard) and Pratyusha Sharma (NYU), submitted 20 November 2026 and described as under review at ICLR 2027.",
+   "sourceIds": [
+    "S6"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "published: 2026-11-20T18:41:39Z ... comment: 38 pages, 15 figures, 19 tables. Under review at ICLR 2027. Project page: https://kadenzheng.com/model-carving/",
+   "subquestion": "Q1"
+  },
+  {
+   "id": "C5",
+   "statement": "QueryLM (Search From the Start) is by Kaustubh Ponkshe, Gyung Hyun Je, Stefan Taga, Colin Raffel and Martin Jaggi, affiliated EPFL and University of Toronto; v1 posted 19 November 2026, v2 on 25 November 2026.",
+   "sourceIds": [
+    "S4",
+    "S6"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "arXiv:2611.26809v2 [cs.CL] 25 Nov 2026 ... Kaustubh Ponkshe ... Gyung Hyun Je ... Stefan Taga ... Colin Raffel ... Martin Jaggi ... EPFL University of Toronto ... published: 2026-11-19T20:58:34Z | updated: 2026-11-25T10:49:46Z",
+   "subquestion": "Q1"
+  },
+  {
+   "id": "C6",
+   "statement": "DeepCrossAttention's headline claim is equal model quality up to 3x faster training with negligible extra parameters, demonstrated on language-modelling perplexity, not on downstream capability.",
+   "sourceIds": [
+    "S1"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "Our language modeling experiments show that DCA achieves improved perplexity for a given training time. Moreover, DCA obtains the same model quality up to 3x faster while adding a negligible number of parameters.",
+   "subquestion": "Q2"
+  },
+  {
+   "id": "C7",
+   "statement": "MemOnce reports 1313x smaller memory state cache, 6.9x lower prefill latency and 3.5x throughput at 1M context when adapting Qwen3.5-4B, plus a 5.77% memory-benchmark gain.",
+   "sourceIds": [
+    "S3"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "adapting Qwen3.5-4B with MemOnce reduces memory state cache by 1313x and prefill latency by 6.9x at 1M context, and improves throughput by 3.5x and overall memory performance by +5.77%",
+   "subquestion": "Q2"
+  },
+  {
+   "id": "C8",
+   "statement": "Model Carving's headline claim is that, at equal training compute, carved Transformers reach lower validation loss than dense models trained with up to 1.7x more compute, with up to 34% fewer FLOPs per token and 1.6x faster decoding.",
+   "sourceIds": [
+    "S5"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "At equal training compute, carved models reach a lower validation loss than dense models trained with up to 1.7 times more compute ... carved models also cost up to 34% fewer FLOPs per token and decode up to 1.6 times faster without cost in quality.",
+   "subquestion": "Q2"
+  },
+  {
+   "id": "C9",
+   "statement": "QueryLM's headline claim is that a 1.4B search-pretrained model beats or matches a FLOP-matched 3.3B baseline on knowledge-intensive tasks, and the advantage survives supervised fine-tuning.",
+   "sourceIds": [
+    "S4"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "a 1.4B QueryLM consistently beats or matches the performance of a FLOP-matched 3.3B baseline model across all knowledge intensive tasks ... their advantage persists after supervised fine-tuning of both search-pretrained and conventionally pretrained models",
+   "subquestion": "Q2"
+  },
+  {
+   "id": "C10",
+   "statement": "MemOnce's limitation section says from-scratch pretraining only reached 1B parameters and its performance on downstream agent tasks, long-horizon coding and multi-step tool use remains unvalidated.",
+   "sourceIds": [
+    "S3"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "constrained by available computing resources, our pre-training from scratch is conducted up to the 1B parameter scale ... its performance in downstream agent tasks remains to be fully validated, particularly in complex scenarios such as long-horizon interactive coding and multi-step tool use",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C11",
+   "statement": "Model Carving's authors state it prunes only whole attention and MLP sublayers, produces a static structure with no token-level adaptive compute, and never tests pruning a pretrained model.",
+   "sourceIds": [
+    "S5"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "Model Carving currently prunes entire attention and MLP applications ... Model Carving arrives at a static structure and is not able to adaptively allocate more compute to harder tokens ... All our experiments train from scratch and from a random initialization.",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C12",
+   "statement": "Model Carving's largest experiments are 2.7B parameters on standard Transformers and 1.3B on looped Transformers, and the authors flag larger scale as future work.",
+   "sourceIds": [
+    "S5"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "we explore the largest scales of 2.7B parameters on standard Transformers and 1.3B parameters on looped Transformers ... an immediate follow-up is to test our method on larger scales, longer training, and different data.",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C13",
+   "statement": "QueryLM's own evaluation says the base model slightly underperforms FLOP-matched baselines on general closed-book tasks and that the search advantage does not translate into consistent closed-book reasoning gains.",
+   "sourceIds": [
+    "S4"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "QueryLM base model slightly underperforms the FLOP-matched baselines, whereas the two are comparable after SFT, with mixed results across tasks ... its advantage on search-based tasks does not translate into consistent improvements in closed-book reasoning.",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C14",
+   "statement": "DeepCrossAttention's paper contains no limitations section: its structure runs Abstract, Introduction, Related Work, Method, Theoretical analysis, Experiments, Conclusion, References and proofs, with no self-critique of scope.",
+   "sourceIds": [
+    "S1"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "Abstract 1 Introduction 2 Related Work 3 Method 3.1 Generalized Residual Networks (GRN) 3.2 DeepCrossAttention 4 Theoretical analysis 5 Experiments 6 Conclusion References A Proof of Theorem ... H Distribution of learned weights",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C15",
+   "statement": "None of the four papers cites any of the other three by name; a full-text scan of each returns zero occurrences of the other papers' names or identifying works.",
+   "sourceIds": [
+    "S1",
+    "S3",
+    "S4",
+    "S5"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "Full-text scan 26/11/2026 — MemOnce text: DeepCrossAttention 0, Model Carving 0, QueryLM 0. Model Carving text: DeepCrossAttention 0, MemOnce 0, QueryLM 0. QueryLM text: DeepCrossAttention 0, MemOnce 0, Model Carving 0. DeepCrossAttention text: MemOnce 0, Model Carving 0, QueryLM 0.",
+   "subquestion": "Q4"
+  },
+  {
+   "id": "C16",
+   "statement": "The reel's own framing is that four labs published research that nobody connected and that, combined, they give the roadmap for the next decade of AI; the papers themselves advance no such joint programme.",
+   "sourceIds": [
+    "S7"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "Over the last week, four different AI labs quietly published research that nobody connected, and put together they hand you the roadmap for the next decade of AI.",
+   "subquestion": "Q4"
+  },
+  {
+   "id": "C17",
+   "statement": "QueryLM ships training artifacts: GitHub repo, three Hugging Face checkpoints and datasets, matching the paper's release promise.",
+   "sourceIds": [
+    "S8",
+    "S9"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "github.com/KaustubhP11/QueryLM; huggingface.co/Kausp11/querylm-dclm-1.4b; huggingface.co/Kausp11/querylm-dclm-3.3b; huggingface.co/Kausp11/querylm-annotator-gemma4-e4b-lora; huggingface.co/datasets/Kausp11 (all linked from the project page, HTTP 200, 26/11/2026)",
+   "subquestion": "Q5"
+  },
+  {
+   "id": "C18",
+   "statement": "MemOnce publishes a GitHub repository and a Hugging Face organisation, all reachable on the retrieval date.",
+   "sourceIds": [
+    "S8"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "github.com/Clare-Nie/MemOnce; huggingface.co/ClareNie/MemOnce (project page links, HTTP 200, 26/11/2026)",
+   "subquestion": "Q5"
+  },
+  {
+   "id": "C19",
+   "statement": "Model Carving provides a code repository on its project page but no model weights.",
+   "sourceIds": [
+    "S8"
+   ],
+   "confidence": "medium",
+   "status": "supported",
+   "quote": "github.com/KadenZheng/model-carving (project page code link, HTTP 200, 26/11/2026); no Hugging Face model link on the page",
+   "subquestion": "Q5"
+  },
+  {
+   "id": "C20",
+   "statement": "For DeepCrossAttention no code release is linked from either the paper or the Google Research blog post, so its results cannot be re-run from released artifacts as of the retrieval date.",
+   "sourceIds": [
+    "S1",
+    "S2"
+   ],
+   "confidence": "medium",
+   "status": "supported",
+   "quote": "Full text of arXiv:2502.06785v2 contains zero github.com links; the Google Research blog post of 23/11/2026 links the paper but no repository.",
+   "subquestion": "Q5"
+  },
+  {
+   "id": "C21",
+   "statement": "Only one of the four papers is industry work: DCA has Google Research authors alongside UC Irvine and USC, while MemOnce, Model Carving and QueryLM are university work (Nanjing/USTC, Harvard/NYU, EPFL/Toronto).",
+   "sourceIds": [
+    "S6"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "2502.06785: Mike Heddes (UC Irvine), Adel Javanmard (USC and Google Research), Kyriakos Axiotis, Gang Fu, MohammadHossein Bateni, Vahab Mirrokni (Google Research). 2611.27973: Nanjing University and USTC. 2611.27962: Harvard University, New York University. 2611.26809: EPFL, University of Toronto.",
+   "subquestion": "Q4"
+  },
+  {
+   "id": "C22",
+   "statement": "As of 26/11/2026 the three new papers have no independent replication, and secondary coverage hedges the numbers, describing MemOnce as 'reportedly' cutting cache 1313x.",
+   "sourceIds": [
+    "S10",
+    "S11"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "Independent labs have not yet published conflicting numbers on Hugging Face or Hacker News as of this writing (explainx.ai) ... MemOnce memory architecture reportedly cuts Qwen3.5-4B cache 1313 (emergent.sh headline, which otherwise restates the authors' figures)",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C23",
+   "statement": "The boundary case for Model Carving's claim is that it is a preprint under review at ICLR 2027, not an accepted paper, and its results are self-reported from training runs up to 2.7B parameters.",
+   "sourceIds": [
+    "S5",
+    "S6"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "Under review at ICLR 2027. Project page: https://kadenzheng.com/model-carving/ ... we explore the largest scales of 2.7B parameters on standard Transformers and 1.3B parameters on looped Transformers",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C24",
+   "statement": "The 1313x figure is measured against the same model's full-context KV cache, not against a competing memory architecture, so it overstates the advantage over other memory systems.",
+   "sourceIds": [
+    "S10",
+    "S11"
+   ],
+   "confidence": "medium",
+   "status": "supported",
+   "quote": "The design targets long-context scenarios where full KV cache storage becomes prohibitive ... At 1M tokens the GPU cache footprint measures roughly 25 MB, down from 32 GB in a vanilla Transformer architecture",
+   "subquestion": "Q2"
+  },
+  {
+   "id": "C25",
+   "statement": "DCA and Model Carving share a direct ancestor in DenseFormer's depth-weighted averaging: DCA's GRN-v1 is explicitly that prior work, and Model Carving benchmarks against a DenseFormer-style control, so the two papers are the same lineage viewed from two sides.",
+   "sourceIds": [
+    "S12",
+    "S1",
+    "S5"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "DCA: 'This setting has been previously explored in the DenseFormer paper (Pagliardini et al., 2024)'. DenseFormer: 'an additional averaging step after each transformer block, which computes a weighted average of current and past representations -- we refer to this operation as Depth-Weighted-Average (DWA)'. Model Carving: 'Models use both ideas, with a scalar gate on each sublayer and DenseFormer-style learned connections.'",
+   "subquestion": "Q4"
+  },
+  {
+   "id": "C26",
+   "statement": "QueryLM positions itself against inference-time and post-training retrieval (RAG, REALM) but cites RETRO zero times, even though RETRO established retrieval during pretraining five years earlier.",
+   "sourceIds": [
+    "S4",
+    "S13"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "QueryLM full text: RETRO 0 occurrences, REALM 1, RAG 24. RETRO abstract: 'We enhance auto-regressive language models by conditioning on document chunks retrieved from a large corpus ... RETRO combines a frozen Bert retriever, a differentiable encoder and a chunked cross-attention mechanism'.",
+   "subquestion": "Q4"
+  },
+  {
+   "id": "C27",
+   "statement": "Model Carving knows the token-adaptive alternative (Mixture-of-Depths) and states its own method is the static complement, so the static/dynamic split is deliberate rather than an oversight.",
+   "sourceIds": [
+    "S5",
+    "S14"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "Model Carving cites Raposo et al. 2024 (Mixture-of-Depths) at sections 1, 6 and 8, and states its own limits: 'Model Carving arrives at a static structure and is not able to adaptively allocate more compute to harder tokens.' MoD abstract: tokens 'are determined by the network using a top-k routing mechanism'.",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C28",
+   "statement": "The framing 'depth mixing is really storing and retrieving information across layers' is already published: Depth Memory unifies PreLN, mHC and AttnRes this way and beats all three at 400M and 1.5B, so that half of my synthesis is taken.",
+   "sourceIds": [
+    "S15"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "we consider the mixing of representations over depth as a problem of storing and retrieving information across layers ... we introduce Depth Memory (DM), a unified framework that describes the standard pre-layer-norm (PreLN) transformer, mHC, and AttnRes ... LDM consistently achieves the lowest perplexities among PreLN, mHC and AttnRes baselines at the 400M and 1.5B parameter scales",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C29",
+   "statement": "Learned depth connection is already in production: DeepSeek-V4 replaces residual connections with manifold-constrained hyper-connections, so any combined system must beat mHC rather than a vanilla residual baseline.",
+   "sourceIds": [
+    "S16"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "The architecture replaces DeepSeek-V3's Multi-head Latent Attention (MLA) with a hybrid local + long-range design, swaps residual connections for Manifold-Constrained Hyper-Connections (mHC), and bootstraps the first few MoE layers with a static token-id to expert-id hash table.",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C30",
+   "statement": "No published work was found that charges a structural-pruning price on the depth-mixing weight matrix itself, which is the specific novelty my synthesis would need; absence of a hit is not proof of absence.",
+   "sourceIds": [
+    "S15",
+    "S14"
+   ],
+   "confidence": "low",
+   "status": "unverified",
+   "quote": "About 20 searches for pruning charged on depth-mixing weights returned only post-hoc depth pruning (Prune&Comp, SlimGPT), token-level routing (Mixture-of-Depths), DenseFormer variants and diffusion width-pruning (PARE); no paper where the router is also the gate.",
+   "subquestion": "Q5"
+  },
+  {
+   "id": "C31",
+   "statement": "MemOnce and Depth Memory both call their mechanism memory but operate on different axes (context/sequence KV state versus depth aggregation), which is why they can be stacked without competing.",
+   "sourceIds": [
+    "S3",
+    "S15"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "MemOnce: 'caches only a small subset of final-layer hidden states as compact memory representations and dynamically decodes them back into KV caches'. Depth Memory: 'an explicit memory stream that is queried to enrich the input to every layer, and whose output is subsequently written back into the memory for use by later layers'.",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C32",
+   "statement": "Two of the four papers are one degree apart through a shared author: Martin Jaggi co-authored DenseFormer and is an author of QueryLM, although QueryLM does not cite DenseFormer.",
+   "sourceIds": [
+    "S6",
+    "S5"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "Model Carving reference list: 'M. Pagliardini, A. Mohtashami, F. Fleuret, and M. Jaggi. DenseFormer: enhancing information flow in transformers via depth weighted averaging.' QueryLM authors (arXiv API): Kaustubh Ponkshe, Gyung Hyun Je, Stefan Taga, Colin Raffel, Martin Jaggi.",
+   "subquestion": "Q4"
+  },
+  {
+   "id": "C33",
+   "statement": "MemOnce already compresses across both depth and time, caching roughly 1/8 of hidden states and decoding them with lightweight MLPs into per-layer KV caches.",
+   "sourceIds": [
+    "S3"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "a memory encoder-decoder that caches a small subset (e.g., 1/8) of final-layer hidden states as compact memory representations, dynamically decoding them via lightweight MLPs into KV caches for attention layers. This design achieves cache recurrence and an L_r x Lr compression across both depth and time dimensions.",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C34",
+   "statement": "Depth Memory states outright that it transfers the associative-memory / recursive-least-squares perspective from the sequence axis to the depth axis, so the operator already exists on the sequence axis in the linear-attention literature.",
+   "sourceIds": [
+    "S17"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "A linear associative memory stores key-value associations through a matrix-valued state and retrieves values using a query ... LDM transfers this perspective from the sequence axis to the depth axis.",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C35",
+   "statement": "The two memory literatures do not know about each other: MemOnce mentions mHC, AttnRes, DenseFormer and Depth Memory zero times, and Depth Memory mentions KV cache, MemOnce and Titans zero times.",
+   "sourceIds": [
+    "S3",
+    "S17"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "Measured 26/11/2026 -- MemOnce full text: hyper-connection 0, AttnRes 0, Depth Memory 0, DenseFormer 0, mHC 0. Depth Memory full text: 'KV cache' 0, MemOnce 0, Titans 0, 'KV' 3 (unrelated contexts).",
+   "subquestion": "Q4"
+  },
+  {
+   "id": "C38",
+   "statement": "MemOnce assumes one sparse routing index set shared across all attention layers and decoding steps, which is a depth-coupling assumption equivalent to a depth-memory read with tied weights across layers.",
+   "sourceIds": [
+    "S3"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "memory sparse attention, which adaptively selects the top-K task-relevant states for each input and shares the sparse routing indices across all attention layers and decoding steps",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C36",
+   "statement": "Depth memory and context memory are the same data structure: a bank of stored activation vectors read by queries, differing only in the decoder (learned MLP in MemOnce, recursive least squares in LDM) and in which axis supplies the readers.",
+   "sourceIds": [
+    "S3",
+    "S17"
+   ],
+   "confidence": "medium",
+   "status": "supported",
+   "quote": "MemOnce: stores a subset of hidden states, 'dynamically decoding them via lightweight MLPs into KV caches for attention layers'. LDM: 'an explicit memory stream that is queried to enrich the input to every layer', solved by recursive least squares, and 'transfers this perspective from the sequence axis to the depth axis'.",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C37",
+   "statement": "Hypothesis to test: because both literatures compress the same stored activations, their reported savings should be sub-additive, so adding a depth-memory stream to MemOnce should shrink its 1313x/6.9x/+5.77% figures rather than leave them intact.",
+   "sourceIds": [
+    "S3",
+    "S17"
+   ],
+   "confidence": "medium",
+   "status": "unverified",
+   "quote": "If MemOnce's depth compression is already a depth-memory read, a model carrying an LDM/mHC stream is paying twice for one function; the 1313x cache and 6.9x prefill figures should degrade when the stream is present. Not yet measured.",
+   "subquestion": "Q5"
+  },
+  {
+   "id": "C39",
+   "statement": "YOCO established caching KV once and reusing it across layers through a self-decoder plus cross-decoder, so the cache-side 'share across depth' idea is from May 2024.",
+   "sourceIds": [
+    "S18"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "a decoder-decoder architecture, YOCO, for large language models, which only caches key-value pairs once. It consists of two components, i.e., a cross-decoder stacked upon a self-decoder. The self-decoder efficiently encodes global key-value (KV) caches that are reused by the cross-decoder via cross-attention.",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C40",
+   "statement": "CLSA published MemOnce's second design component five and a half months earlier: sharing one routing index across cross-decoder layers on top of KV sharing.",
+   "sourceIds": [
+    "S19"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "we propose cross-layer sparse attention (CLSA), which is built on top of KV-sharing architectures such as YOCO. The core idea is to share not only the KV cache across cross-decoder layers, but also the routing index. A single indexer computes token-level top-k selection once and reuses the resulting index across layers.",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C41",
+   "statement": "MemOnce knows the cache-side camp (it cites YOCO 23 times, cross-layer work 11 times and MLA 5 times) but cites mHC, AttnRes, DenseFormer, Depth Memory and CLSA zero times, so the blind spot is the activation-side depth-memory literature and its nearest neighbour, not depth sharing in general.",
+   "sourceIds": [
+    "S3",
+    "S19",
+    "S17"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "MemOnce full-text scan 26/11/2026: YOCO 23, Cross-Layer 11, MLA 5, Titans 4, AttnRes 0, mHC 0, DenseFormer 0, 'Index Once' 0, 'shared routing' 0.",
+   "subquestion": "Q4"
+  },
+  {
+   "id": "C42",
+   "statement": "MemOnce's own architectural comparison is against compressed-cache baselines and its margins there are accuracy-side: YOCO 0.5197, MLA 0.5187, LastKV (raw final-layer KV reuse) 0.5109 versus MemOnce variants ahead, so the 1313x headline uses the weaker full-context baseline.",
+   "sourceIds": [
+    "S3"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "All MemOnce variants consistently outperform the 365M Transformer (0.5185 Avg.), SWA (0.5160), MLA (0.5187), YOCO (0.5197), and even the 1.4x larger 516M Transformer (0.5146) in overall downstream accuracy ... directly reusing raw final-layer KV states in LastKV yields 11.13 validation perplexity and 0.5109 Avg.",
+   "subquestion": "Q2"
+  },
+  {
+   "id": "C43",
+   "statement": "DeepSeek-V4 ships both camps in one model: compressed sparse attention (CSA) with heavily compressed attention (HCA) on the cache side and manifold-constrained hyper-connections on the depth side, so the union architecture already exists in production.",
+   "sourceIds": [
+    "S20",
+    "S16"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "a hybrid attention architecture that combines Compressed Sparse Attention (CSA) and Heavily Compressed Attention (HCA) to improve long-context efficiency; (2) Manifold-Constrained Hyper-Connections (mHC) that enhance conventional residual connections",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C44",
+   "statement": "Consequence for how the architecture should be judged: once production caches are already compressed by MLA/CSA/HCA/YOCO, a new memory architecture's marginal value must be measured against those compressed baselines, not against a full-context cache, or the reported multipliers overstate what is left to win.",
+   "sourceIds": [
+    "S3",
+    "S18",
+    "S20"
+   ],
+   "confidence": "medium",
+   "status": "supported",
+   "quote": "MemOnce's 1313x is stated against full-context Qwen3.5-4B at 1M, while its own Table 15 shows the informative comparison against YOCO/MLA/LastKV is a downstream-accuracy margin (0.5197/0.5187 versus better), and DeepSeek-V4 already runs CSA+HCA.",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C45",
+   "statement": "DeepSeek-V4-Pro at 1M context needs 27% of the single-token inference FLOPs and 10% of the KV cache of DeepSeek-V3.2, which is what the production baseline for long-context efficiency now looks like.",
+   "sourceIds": [
+    "S20"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "In the one-million-token context setting, DeepSeek-V4-Pro requires only 27% of single-token inference FLOPs and 10% of KV cache compared with DeepSeek-V3.2.",
+   "subquestion": "Q2"
+  },
+  {
+   "id": "C46",
+   "statement": "The DeepSeek-V4 technical report contains zero ablation studies, so it attributes no gain to CSA, HCA or mHC individually and publishes no interaction between them.",
+   "sourceIds": [
+    "S20"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "Full-text scan of arXiv:2606.19348v1: 'ablation' 0 occurrences; section structure is Architecture, Infrastructures, Pre-Training, Post-Training, Conclusion, with no component-ablation section.",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C47",
+   "statement": "DeepSeek-V4's own report states mHC increases activation memory and inter-stage communication and needs selective recomputation, constraining wall-time overhead to 6.7% of a pipeline stage.",
+   "sourceIds": [
+    "S20"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "The introduction of mHC increases both activation memory consumption and communication volume between pipeline stages, compared with conventional residual connections ... we introduce a recomputation strategy that selectively checkpoints intermediate tensors ... These optimizations constrain the wall-time overhead of mHC to only 6.7% of the overlapped 1F1B pipeline stage.",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C48",
+   "statement": "DeepSeek-V4's KV cache is already heterogeneous per layer: CSA compresses by 1/m, HCA by 1/m', SWA layers keep their own caches, a state cache holds unready-for-compression tokens, and a lightning indexer adds its own cache dimensions.",
+   "sourceIds": [
+    "S20"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "The hybrid attention mechanism in DeepSeek-V4 series introduces multiple types of KV entries with different Key-Value (KV) cache sizes and update rules ... the compression techniques employed in CSA and HCA reduce the sequence length by factors of 1/m and 1/m' ... The KV cache is organized into two primary components: a classical KV cache for CSA/HCA, and a state cache for SWA and unready-for-compression tokens.",
+   "subquestion": "Q2"
+  },
+  {
+   "id": "C49",
+   "statement": "The mHC paper's only ablation covers its own three HC mappings, with no test against compressed attention or KV-cache variants, so the depth-stream and cache-compression choices have never been measured together.",
+   "sourceIds": [
+    "S21"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "Table 1: Ablation Study of HC Components ... Absolute Loss Gap 0.0 / -0.022 / -0.025 / -0.027. Full-text scan: 'KV cache' 0, 'CSA' 0, 'MLA' 3 mentions, one ablation table.",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C52",
+   "statement": "DeepSeek-V4's decoder blocks are dispatched to one of three attention types per layer index, i.e. heterogeneous depth is currently hand-designed rather than learned.",
+   "sourceIds": [
+    "S16"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "Each decoder block is one of three attention types, dispatched by config.layer_types[i].",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C50",
+   "statement": "Correction to my earlier reading: the two camps do not compete for the same bytes. mHC costs transient activation memory (and pipeline bandwidth), while MemOnce/MLA/CSA save persistent KV bytes, so they are resource-additive; the overlap is functional, not physical.",
+   "sourceIds": [
+    "S20",
+    "S3"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "mHC 'increases both activation memory consumption and communication volume between pipeline stages'; MemOnce 'reduces memory state cache by 1313x' in the persistent state cache. Different buffers, additive savings.",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C51",
+   "statement": "Because production hand-designs depth heterogeneity (three attention types per layer) and no paper learns that heterogeneity under a compute price on a stream-equipped backbone, automated depth deletion is the one column of the budget table that is neither solved nor measured.",
+   "sourceIds": [
+    "S16",
+    "S5",
+    "S20"
+   ],
+   "confidence": "medium",
+   "status": "supported",
+   "quote": "Config dispatches each block to one of three attention types by layer index; Model Carving instead 'applies learnable, scalar gates to each sublayer ... remov[ing] the model's own components during training'. No published work gates a layer on a backbone that already carries an mHC/LDM stream.",
+   "subquestion": "Q5"
+  },
+  {
+   "id": "C53",
+   "statement": "An open-source mHC language model checkpoint exists at 780M parameters, so gating a stream-equipped backbone is runnable now rather than requiring a frontier-scale build.",
+   "sourceIds": [
+    "S22"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "We present the first open-source mHC language model (this https URL, huggingface.co/wgpeng/mhc-780m) and analyze the multiple-stream architecture with a suite of representation-level metrics and causal interventions",
+   "subquestion": "Q5"
+  },
+  {
+   "id": "C54",
+   "statement": "Causal stream ablation-and-rescue already distinguishes functional redundancy from asymmetric utilisation inside mHC streams, which is the methodology needed to test whether a stream absorbs a deleted sublayer.",
+   "sourceIds": [
+    "S22"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "we introduce a systematic stream ablation-and-rescue framework that enables direct causal comparison of residual streams during inference ... we distinguish functional redundancy from asymmetric utilization",
+   "subquestion": "Q3"
+  },
+  {
+   "id": "C55",
+   "statement": "The open mHC model repository contains only a gitattributes file and a 6.53 GB best_ckpt_large.pt; there is no config.json, no tokenizer and no model card, so the configuration cannot simply be read.",
+   "sourceIds": [
+    "S22"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "HF API listing for wgpeng/mhc-780m: siblings ['.gitattributes', 'best_ckpt_large.pt'], usedStorage 6527923012, createdAt 2026-01-29; config.json returns HTTP 404 'Entry not found'.",
+   "subquestion": "Q5"
+  },
+  {
+   "id": "C56",
+   "statement": "6.53 GB for a 781M-parameter model is about 8.4 bytes per parameter, consistent with a raw training checkpoint carrying fp32 weights plus optimizer state rather than a ready-to-load HF model.",
+   "sourceIds": [
+    "S22"
+   ],
+   "confidence": "medium",
+   "status": "supported",
+   "quote": "usedStorage 6527923012 bytes / 781e6 parameters = 8.36 bytes per parameter; the paper describes a '781 million parameter model comparable in size to GPT-2 Large' trained with AdamW and Muon.",
+   "subquestion": "Q5"
+  },
+  {
+   "id": "C57",
+   "statement": "The paper ships no code repository, so reproducing the backbone means reconstructing the mHC block from the paper and the Hyper-Connections reference implementation before any gating experiment can start.",
+   "sourceIds": [
+    "S22"
+   ],
+   "confidence": "high",
+   "status": "supported",
+   "quote": "Full-text scan of arXiv:2603.14833v1: zero github.com links. The paper states only: 'We adapt the transformer block structure to incorporate Manifold-constrained Hyper-Connections and train a 781 million parameter model comparable in size to GPT-2 Large using AdamW and Muon optimizers.'",
+   "subquestion": "Q5"
+  }
+ ],
+ "gaps": [
+  {
+   "id": "G1",
+   "kind": "missing",
+   "note": "No independent replication or expert critique of MemOnce, Model Carving or QueryLM exists as of 26/11/2026; they are 6 days old and coverage is derivative.",
+   "status": "closed",
+   "next": "Check OpenReview ICLR 2027 reviews and HF papers discussion once published",
+   "evidence": "Three targeted contrarian searches (26/11/2026) returned no critique or replication; explainx.ai states 'Independent labs have not yet published conflicting numbers on Hugging Face or Hacker News as of this writing'"
+  },
+  {
+   "id": "G2",
+   "kind": "missing",
+   "note": "DeepCrossAttention has no code release, so its 3x-faster claim cannot be re-run or independently checked.",
+   "status": "closed",
+   "next": "Look for a Google-internal implementation; none is linked from paper or blog",
+   "evidence": "Full-text and blog scan: zero github.com links in arXiv:2502.06785v2 and no repository link in the Google blog post (S1, S2)"
+  },
+  {
+   "id": "G3",
+   "kind": "contradicted",
+   "note": "The reel says all four labs published over the last week; DeepCrossAttention is a February 2025 paper presented at ICML 2025.",
+   "status": "closed",
+   "next": "arXiv API submission dates and the Google blog's own wording",
+   "evidence": "arXiv API: 2502.06785 published 2025-02-10, updated 2025-07-23; Google blog 23/11/2026 says 'Presented in our ICML 2025 paper' (S2, S6)"
+  }
+ ],
+ "history": [
+  {
+   "at": "2026-11-26T22:27:33.783Z",
+   "event": "init"
+  },
+  {
+   "at": "2026-11-26T22:27:47.199Z",
+   "event": "gate brief: passed"
+  },
+  {
+   "at": "2026-11-26T22:27:47.214Z",
+   "event": "advance -> landscape"
+  },
+  {
+   "at": "2026-11-26T22:28:04.897Z",
+   "event": "gate landscape: passed"
+  },
+  {
+   "at": "2026-11-26T22:28:04.912Z",
+   "event": "advance -> plan"
+  },
+  {
+   "at": "2026-11-26T22:28:11.393Z",
+   "event": "gate plan: passed"
+  },
+  {
+   "at": "2026-11-26T22:28:11.408Z",
+   "event": "advance -> depth"
+  },
+  {
+   "at": "2026-11-26T22:30:23.749Z",
+   "event": "gate depth: passed"
+  },
+  {
+   "at": "2026-11-26T22:30:23.765Z",
+   "event": "advance -> midpoint"
+  },
+  {
+   "at": "2026-11-26T22:30:38.014Z",
+   "event": "gate midpoint: passed"
+  },
+  {
+   "at": "2026-11-26T22:30:38.028Z",
+   "event": "advance -> edges"
+  },
+  {
+   "at": "2026-11-26T22:30:45.084Z",
+   "event": "gate edges: passed"
+  },
+  {
+   "at": "2026-11-26T22:30:45.099Z",
+   "event": "advance -> verify"
+  },
+  {
+   "at": "2026-11-26T22:31:15.497Z",
+   "event": "gate verify: passed"
+  },
+  {
+   "at": "2026-11-26T22:31:15.512Z",
+   "event": "advance -> report"
+  },
+  {
+   "at": "2026-11-26T22:32:00.746Z",
+   "event": "gate report: passed"
+  },
+  {
+   "at": "2026-11-26T22:32:00.760Z",
+   "event": "advance -> redteam"
+  },
+  {
+   "at": "2026-11-26T22:32:03.303Z",
+   "event": "gate redteam: passed"
+  }
+ ]
+}

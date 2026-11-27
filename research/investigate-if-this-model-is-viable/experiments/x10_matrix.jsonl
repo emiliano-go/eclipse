@@ -1,0 +1,8 @@
+{"dca": false, "gates": true, "memory": false, "steps": 3000, "val_ce": 1.159, "bpb": 1.6722, "params": 6362124, "mean_gate": 0.881, "secs": 598.3}
+{"dca": false, "gates": false, "memory": true, "steps": 3000, "val_ce": 1.1107, "bpb": 1.6025, "params": 7148544, "mean_gate": null, "secs": 616.4}
+{"dca": true, "gates": false, "memory": false, "steps": 3000, "val_ce": 1.1608, "bpb": 1.6748, "params": 6362154, "mean_gate": null, "secs": 619.7}
+{"dca": true, "gates": true, "memory": false, "steps": 3000, "val_ce": 1.2014, "bpb": 1.7333, "params": 6362166, "mean_gate": 0.881, "secs": 645.1}
+{"dca": false, "gates": true, "memory": true, "steps": 3000, "val_ce": 1.1297, "bpb": 1.6299, "params": 7148556, "mean_gate": 0.881, "secs": 481.2}
+{"dca": true, "gates": false, "memory": true, "steps": 3000, "val_ce": 1.1216, "bpb": 1.6182, "params": 7148586, "mean_gate": null, "secs": 501.5}
+{"dca": true, "gates": true, "memory": true, "steps": 3000, "val_ce": 1.1689, "bpb": 1.6865, "params": 7148598, "mean_gate": 0.881, "secs": 494.8}
+{"dca": false, "gates": false, "memory": false, "steps": 3000, "val_ce": 1.137, "bpb": 1.6404, "params": 6362112, "mean_gate": null, "secs": 156.0}

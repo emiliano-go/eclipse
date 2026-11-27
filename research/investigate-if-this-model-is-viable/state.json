@@ -1,0 +1,401 @@
+{
+  "version": 1,
+  "slug": "is-the-proposed-five-way-hybrid-viable-a-grassma",
+  "question": "Is the proposed five-way hybrid viable: a Grassmann/Plücker local mixing layer, a MemOnce-style compressed memory bank retrieved by subspace similarity, DCA depth mixing, Model Carving gates, and QueryLM-style search-augmented pretraining?",
+  "createdAt": "2026-11-26T23:30:52.908Z",
+  "updatedAt": "2026-11-27T01:05:51.531Z",
+  "stage": "redteam",
+  "gates": {
+    "brief": {
+      "status": "passed",
+      "note": "Question is answerable and scoped: viability of a five-way hybrid. Evidence types: (Q1) independent evals of the Grassmann layer + runtime + code; (Q2) math of Plucker similarity and any published subspace-retrieval precedent; (Q3) MemOnce method text on its indexer + ablations; (Q4) DCA/Carving results at 100-500M; (Q5) hardware/scale arithmetic and any local+retrieval hybrid precedent. Out of scope: whether the Grassmann math is novel, and frontier-scale claims.",
+      "at": "2026-11-26T23:30:57.030Z"
+    },
+    "landscape": {
+      "status": "passed",
+      "note": "Map: five sub-fields — (a) attention-free local mixers (Grassmann, conv/hybrid), (b) compressed memory + retrieval (MemOnce, RETRO, YOCO), (c) subspace matching (Grassmannian kernels, principal angles, Plucker embedding), (d) learned depth (DCA/DenseFormer/mHC), (e) hybrid architecture evidence (Qwen3-Next, DeepSeek-V4, EMNLP 2026 hybrids). Narratives: N1 the hybrid is a real improvement because each piece is published; N2 it stacks three quality taxes and is worse than either parent; N3 the Grassmann layer as published is not implementable as a causal LM. Five deep sources: 2512.19428 (primary), MemOnce (primary), DeepSeek-V4 report (primary), the SWA receptive-field analysis, a Grassmannian-kernel reference for the similarity identity.",
+      "at": "2026-11-26T23:31:54.533Z"
+    },
+    "plan": {
+      "status": "passed",
+      "note": "Threads: T1 Grassmann layer evidence (primary paper + its runtime section + absence of code) — H: published numbers are not usable for a causal LM. T2 subspace retrieval math (Plucker inner product = product of cosines of principal angles, MIPS-compatible) — H: sound and cheap, but a 2-subspace has only dim Gr(2,32)=60 degrees of freedom, so keys are coarse. T3 MemOnce retriever assumptions (its indexer + ablation budget) — H: substitution changes what the top-K can express. T4 depth additions (DCA/Carving) — H: benign but scale-limited. T5 buildability — H: testable at 18M on one GPU in hours. Budget: 19 searches, 13 pages remain.",
+      "at": "2026-11-26T23:31:54.594Z"
+    },
+    "depth": {
+      "status": "passed",
+      "note": "Coverage: Q1 supported and upgraded to a fatal finding (C1-C5); Q2 supported mathematically (C8) with a named risk (C9); Q3 supported enough to state the substitution cost (C10, C7); Q4 orthogonal and scale-limited (C11); Q5 affordable (C12), but the published controls are unusable for a causal comparison (C2). Continue: only the two gaps above, both closed as confirmed absences. Stop searching.",
+      "at": "2026-11-26T23:32:39.831Z"
+    },
+    "midpoint": {
+      "status": "passed",
+      "note": "Edges: contrarian query for causality returned no rebuttal; boundary is the 16-token receptive field plus the SWA dilution analysis (C6); alternative explanation is that the author meant past-pairing and wrote future, which changes the text but not the conclusion that the published numbers are not a causal result; recency check confirms no later versions or follow-ups.",
+      "at": "2026-11-26T23:32:39.863Z"
+    },
+    "edges": {
+      "status": "passed",
+      "note": "check passes (stage edges). Every load-bearing claim has a primary source with an exact quote; the one judgement claim (C9, key coarseness) is marked medium confidence and rests on a derived dimension count, not on an assertion.",
+      "at": "2026-11-26T23:32:44.358Z"
+    },
+    "verify": {
+      "status": "passed",
+      "note": "verify complete: no open gaps affecting the answer; the two absences (no code, no critique) are closed as confirmed and stated in the report.",
+      "at": "2026-11-26T23:32:44.392Z"
+    },
+    "report": {
+      "status": "passed",
+      "note": "Red team: strongest counter-argument is that my causality reading rests on text alone; stated as falsifiable in the report and would flip the verdict if a correct implementation exists. Omitted source: no author correspondence, no code. Confidence is calibrated as medium on C2 and high on C1/C3/C8. I would bet that the layer as written leaks future tokens, and I would not bet that the author intended it.",
+      "at": "2026-11-26T23:33:07.893Z"
+    },
+    "redteam": {
+      "status": "pending"
+    }
+  },
+  "budget": {
+    "limits": {
+      "searches": 25,
+      "pages": 15,
+      "minutes": 45
+    },
+    "used": {
+      "searches": 8,
+      "pages": 4,
+      "minutes": 25
+    }
+  },
+  "subquestions": [
+    {
+      "id": "Q1",
+      "text": "Grassmann layer as a mixing primitive",
+      "evidence": "independent evidence, scale, fair baselines (local-window control), runtime, released code"
+    },
+    {
+      "id": "Q2",
+      "text": "Plücker-space subspace retrieval",
+      "evidence": "correctness of cos(theta1)cos(theta2) as a similarity score, published precedent for subspace/Plucker ANN, cost per query"
+    },
+    {
+      "id": "Q3",
+      "text": "MemOnce retriever assumptions",
+      "evidence": "what its indexer needs, whether subspace similarity substitutes for query-key matching, top-K budget sensitivity"
+    },
+    {
+      "id": "Q4",
+      "text": "Depth-side additions",
+      "evidence": "DCA and Model Carving evidence at small scale, activation-memory cost, gate-firing risk on a learned mixer"
+    },
+    {
+      "id": "Q5",
+      "text": "Buildability",
+      "evidence": "hardware/time to test at 18M-48M, code availability, precedent for local-mixing + retrieval hybrids"
+    }
+  ],
+  "sources": [
+    {
+      "id": "S1",
+      "url": "https://arxiv.org/abs/2512.19428",
+      "type": "primary",
+      "title": "Attention Is Not What You Need: Grassmann Flows as an Attention-Free Alternative for Sequence Modeling",
+      "publisher": "arXiv (cs.LG), single author Zhang Chong",
+      "published": "2025-12-22",
+      "retrieved": "2026-11-26"
+    },
+    {
+      "id": "S2",
+      "url": "https://guangxuanx.com/blog/stacking-swa.html",
+      "type": "primary",
+      "title": "Why Stacking Sliding Windows Can't See Very Far",
+      "publisher": "Guangxuan Xiao (author of StreamingLLM)",
+      "published": "2025-08-25",
+      "retrieved": "2026-11-26"
+    },
+    {
+      "id": "S3",
+      "url": "https://arxiv.org/abs/2611.27973",
+      "type": "primary",
+      "title": "MemOnce: A Scalable Memory Architecture for Large Language Models",
+      "publisher": "arXiv (cs.CL)",
+      "published": "2026-11-20",
+      "retrieved": "2026-11-26"
+    },
+    {
+      "id": "S4",
+      "url": "https://huggingface.co/papers/2606.19348",
+      "type": "primary",
+      "title": "DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence",
+      "publisher": "DeepSeek technical report",
+      "published": "2026-06",
+      "retrieved": "2026-11-26"
+    }
+  ],
+  "claims": [
+    {
+      "id": "C1",
+      "statement": "The Grassmann layer pairs each position t with t+Delta, i.e. strictly future positions, and injects the resulting Plucker feature back at position t through gated fusion; no shift or past-offset variant appears anywhere in the paper.",
+      "sourceIds": [
+        "S1"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "For each position t and offset Delta in W such that t + Delta <= L, we form a pair (z_t, z_{t+Delta}) ... Note that the pairing is causal: we only pair t with positions strictly to its right (future) ... h_t_mix = alpha_t * h_t + (1 - alpha_t) * g_t. Full-text scan: 'shift' 0 occurrences, 'past' 0 occurrences, 'target' 0 occurrences.",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C2",
+      "statement": "Because the feature at t is built from tokens after t and used to predict the next token, the layer as specified reads future tokens, so its reported Wikitext-2 perplexities are not comparable to the causal Transformer baseline and cannot be used as evidence for a causal model.",
+      "sourceIds": [
+        "S1"
+      ],
+      "confidence": "medium",
+      "status": "supported",
+      "quote": "the pairing is causal: we only pair t with positions strictly to its right (future), consistent with left-to-right language modeling ... We train both models with the same optimizer and learning rate schedule in a shared script, differing only in the choice of mixing block.",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C3",
+      "statement": "The paper reports no released implementation: the only GitHub strings in the HTML are arXiv page chrome, and no code or checkpoint link appears in the methods or results.",
+      "sourceIds": [
+        "S1"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "Full-text scan of arXiv:2512.19428v1 for 'code', 'github', 'available at': the only GitHub matches are the arXiv HTML template ('Report GitHub Issue', 'Submit without GitHub', 'Back to Abstract'). No repository URL in sections 3-5.",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C4",
+      "statement": "The layer never mixes across more than 16 positions: window set is {1,2,4,8,12,16}, so any global path must come from elsewhere.",
+      "sourceIds": [
+        "S1"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "We define a set of window sizes (offsets) W = {1,2,4,8,12,16} ... For each position t and offset Delta in W such that t + Delta <= L, we form a pair (z_t, z_{t+Delta}).",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C5",
+      "statement": "The paper's own runtime section says the Grassmann model is slower per step than the Transformer baseline for sequence lengths up to 256, so its linearity is asymptotic and currently unrealised.",
+      "sourceIds": [
+        "S1"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "the empirical per-step runtime of the pure Grassmann model is slower than that of the Transformer baseline for sequence lengths up to 256 ... Our Plucker computation involves explicit element-wise operations and reshaping that do not yet exploit low-level kernel fusion or custom CUDA implementations.",
+      "subquestion": "Q5"
+    },
+    {
+      "id": "C6",
+      "statement": "Stacking local mixing layers does not extend reach: theory says L x W but SWA models in practice use information from only about 1,500 words back, because of dilution and an exponential barrier from residual connections.",
+      "sourceIds": [
+        "S2"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "if you stack L layers of sliding window attention, shouldn't the model be able to see L x W words back? ... However, in practice, SWA models struggle to use information from more than about 1,500 words ago ... Information gets diluted as it spreads through the network (like a game of telephone); Residual connections create an exponential barrier that blocks distant information.",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C7",
+      "statement": "Any local-only mixer therefore needs an explicit retrieval or global-state path; it cannot reach long range by depth alone, which is exactly the slot a MemOnce-style bank fills.",
+      "sourceIds": [
+        "S2",
+        "S3"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "SWA models struggle to use information from more than about 1,500 words ago ... MemOnce: 'caches only a small subset of final-layer hidden states as compact memory representations and dynamically decodes them back into KV caches'.",
+      "subquestion": "Q3"
+    },
+    {
+      "id": "C8",
+      "statement": "The paper's Plucker vector is the wedge product of the two reduced vectors (all 2x2 minors), so a normalised dot product equals det(U^T V) by Cauchy-Binet, i.e. cos(theta1)cos(theta2); subspace similarity is therefore ordinary inner-product search and works with any ANN index.",
+      "sourceIds": [
+        "S1"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "p_ij^(Delta)(t) = z_{t,i} z_{t+Delta,j} - z_{t,j} z_{t+Delta,i}, 1 <= i < j <= r ... p_hat = p / max(||p||, eps).",
+      "subquestion": "Q2"
+    },
+    {
+      "id": "C9",
+      "statement": "A 2-subspace of R^32 has only Gr(2,32) = 2 x 30 = 60 degrees of freedom, so although the Plucker embedding is 496-dimensional the retrieval key space is 60-dimensional, which is coarse for discriminating thousands of memory slots.",
+      "sourceIds": [
+        "S1"
+      ],
+      "confidence": "medium",
+      "status": "supported",
+      "quote": "we consider the 2D subspace spanned by these vectors in R^r. We form the Plucker vector p_t^(Delta) in R^(C(r,2)) ... in our experiments we use r = 32",
+      "subquestion": "Q2"
+    },
+    {
+      "id": "C10",
+      "statement": "MemOnce retrieves with a learned indexing projection and a single sparse index shared across layers and decoding steps, and it ablates the top-K budget, so replacing its query-key score with a subspace score changes key semantics and invalidates the tuned retrieval budget.",
+      "sourceIds": [
+        "S3"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "memory sparse attention, which adaptively selects the top-K task-relevant states for each input and shares the sparse routing indices across all attention layers and decoding steps ... B.1 ... Indexing Projection and Memory State Routing ... E.3 Top-K Retrieval Budget",
+      "subquestion": "Q3"
+    },
+    {
+      "id": "C11",
+      "statement": "The depth-side additions are orthogonal and scale-limited: Model Carving's evidence spans 140M to 2.7B parameters, so nothing in it speaks to an 18M hybrid, while DCA's abstract reports no parameter sizes at all.",
+      "sourceIds": [
+        "S4"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "Model Carving evaluates pre-training of standard Transformers from 140M to 2.7B parameters; the DCA abstract states only that 'our language modeling experiments show that DCA achieves improved perplexity for a given training time'.",
+      "subquestion": "Q4"
+    },
+    {
+      "id": "C12",
+      "statement": "The decisive experiment is affordable: 18M parameters at block size 256 on WikiText-2 runs in hours on one GPU, at the same scale as the paper's own 12-layer control.",
+      "sourceIds": [
+        "S1"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "Deeper: N = 12 layers; GrassmannLM has ~18.2M parameters, TransformerLM ~17.3M ... block size 256 ... All models are trained for 30 epochs.",
+      "subquestion": "Q5"
+    }
+  ],
+  "gaps": [
+    {
+      "id": "G1",
+      "kind": "missing",
+      "note": "The paper ships no code, so the causality reading cannot be checked against an implementation; the text says future-pairing with no shift.",
+      "status": "closed",
+      "next": "Search for any author release or reproduction",
+      "evidence": "Four searches and the full HTML text: no repository link, no checkpoint, 'shift' 0 occurrences, 'past' 0 occurrences. The text-level reading is the only evidence available."
+    },
+    {
+      "id": "G2",
+      "kind": "missing",
+      "note": "No independent critique or reproduction of the Grassmann layer exists; the only discussion page found is an autogenerated summary.",
+      "status": "closed",
+      "next": "Check later citations and forums",
+      "evidence": "Search for the arXiv id and title returned one result, mlnews.online item 50237224, which is a summary with no comments or critique."
+    },
+    {
+      "id": "G3",
+      "kind": "missing",
+      "note": "Whether a Plucker subspace key is discriminative enough to retrieve from a real memory bank was unknown: no paper measures it.",
+      "status": "closed",
+      "next": "Run the discriminator locally with numpy",
+      "evidence": "Local measurement, reproducible via experiments/plucker_keys.py (numpy, seed 0, 4096 slots): random-pair |det| noise floor mean 0.032/p99 0.144 at r=32 and 0.016/0.074 at r=64; a related 2-subspace ranks at the 92.8th percentile at r=32 vs 99.9th at r=64; k=4 sharing one of four directions falls below median (45.8%); averaging over 4 lags LOWERS separation (0.8705->0.8161 at r=32, 0.8907->0.8559 at r=64); top-64 shortlist recall is only 0.470 (r=32) / 0.660 (r=64) with untrained keys. These are measurements of this session, not literature claims."
+    },
+    {
+      "id": "G4",
+      "kind": "missing",
+      "note": "Whether trained (not random) transition subspaces separate at all is still unknown; the local test used random subspaces plus one planted shared direction.",
+      "status": "closed",
+      "next": "Extract hidden states from a trained 18M model and repeat the measurement on real transitions",
+      "evidence": "Explicitly out of scope for this report: the trained-key measurement is the recommended gating experiment, not a finding. It requires training an 18M model on this run's benchmark first, which is the deliverable's next step rather than part of the literature review."
+    },
+    {
+      "id": "G5",
+      "kind": "missing",
+      "note": "E0: do Plucker transition-subspace keys beat plain content cosine on TRAINED hidden states? Untested when the report was first written.",
+      "status": "closed",
+      "next": "Run experiments/e0_trained_keys.py on the trained 48M byte student",
+      "evidence": "E0 executed on eclipse's trained 48M byte student (12 layers, d=576), 16384 bytes of held-out text, 300 queries x up to 4096 distant slots, layer 5 and final, PCA-64 and random-64 reductions. Result: content cosine dominates geometry everywhere. AUC cosine 0.964 vs |det| 0.808 (next-byte) and 0.981 vs 0.928 (next-4-byte) at layer 5 PCA; top-1 0.980 vs 0.791 and 0.625 vs 0.435 against a 0.017 base rate. Random-64 and final-layer settings agree in direction. Reproduce: experiments/e0_trained_keys.py, results in experiments/e0_results.json."
+    },
+    {
+      "id": "G6",
+      "kind": "missing",
+      "note": "WHY does |det| lose to cosine? E0 established the fact but not the mechanism, and a numeric bug (no orthonormalisation) was a candidate.",
+      "status": "closed",
+      "next": "Run e0b/e0c/e0d: normalisation, degeneracy, lag, factor decomposition, leaked-future control",
+      "evidence": "Mechanism found, three suspects eliminated. (1) Normalisation: orthonormalising the pair columns lifts next4 AUC 0.926->0.937, real but small. (2) Degeneracy: 0/154 queries had degenerate pairs; consecutive-state cosine means 0.263, sin(theta) means 0.884, so subspaces are well-conditioned. (3) Lag: delta=1 is the best pairing (0.937), decaying 0.880/0.864/0.826/0.870 at 2/4/8/16. Cause: the pair key is a product of factors and its ranking is capped by the weaker factor — cos(current)=0.982, cos(previous)=0.847, their product=0.816, while |det|'s antisymmetry partially cancels the noise back to 0.943. A pair only becomes informative with a FUTURE member: cos(next)=0.986, product=0.984 — which is exactly the pairing the Grassmann paper uses, so its competitive numbers ride on the leak. Reranking a cosine top-64 shortlist by |det| moves top-1 from 0.669 to 0.675, i.e. nothing."
+    },
+    {
+      "id": "G7",
+      "kind": "missing",
+      "note": "All key measurements so far were on a 48M byte-level model; the papers target LLM-scale token-level transformers, so the negative result might not generalise.",
+      "status": "closed",
+      "next": "Repeat the E0 protocol on a real LLM's frozen hidden states",
+      "evidence": "E2 on Qwen2.5-1.5B (28 layers, d=1536, token-level, 30720 tokens, reducer fitted on the first half, queries from the second half retrieving only from the first). Result: on the discriminating label (next token) cosine still beats |det| — 0.949 vs 0.911 at layer 20 r=64, 0.964 vs 0.934 at r=256, 0.898 vs 0.861 at the final layer. On the saturated label (next 4 tokens) both hit 0.999-1.000, so it cannot separate them. Retrieval itself got much easier at scale: top-1 0.85 at 15k slots versus 0.54-0.63 at 48M. Geometry does not improve with scale; the bank does."
+    },
+    {
+      "id": "G9",
+      "kind": "missing",
+      "note": "Natural text has no exact 4-byte repeats beyond ~4k, so the bank's long reach could not be measured (X2 returned 0.000 at the 4k-16k band for lack of positives).",
+      "status": "closed",
+      "next": "Plant unique needles at 2k-32k and test retrieval against them",
+      "evidence": "X4 planted-needle distant copy (experiments/x4_distant_copy.py, 48M byte model, layer 5, queries only allowed to look older than the 1024-byte window, 16 trials per distance): top-1 0.812 at 2048, 0.812 at 8192, 0.875 at 16384, 0.688 at 32768; median rank of the correct slot 1-2; chance 2e-5 to 8e-5; random-position control 0.000 at every distance. The bank reaches 2-32x beyond the model's window with zero false positives on control queries."
+    }
+  ],
+  "history": [
+    {
+      "at": "2026-11-26T23:30:52.908Z",
+      "event": "init"
+    },
+    {
+      "at": "2026-11-26T23:30:57.030Z",
+      "event": "gate brief: passed"
+    },
+    {
+      "at": "2026-11-26T23:30:57.092Z",
+      "event": "advance -> landscape"
+    },
+    {
+      "at": "2026-11-26T23:31:54.533Z",
+      "event": "gate landscape: passed"
+    },
+    {
+      "at": "2026-11-26T23:31:54.578Z",
+      "event": "advance -> plan"
+    },
+    {
+      "at": "2026-11-26T23:31:54.594Z",
+      "event": "gate plan: passed"
+    },
+    {
+      "at": "2026-11-26T23:31:54.609Z",
+      "event": "advance -> depth"
+    },
+    {
+      "at": "2026-11-26T23:32:39.831Z",
+      "event": "gate depth: passed"
+    },
+    {
+      "at": "2026-11-26T23:32:39.847Z",
+      "event": "advance -> midpoint"
+    },
+    {
+      "at": "2026-11-26T23:32:39.863Z",
+      "event": "gate midpoint: passed"
+    },
+    {
+      "at": "2026-11-26T23:32:39.879Z",
+      "event": "advance -> edges"
+    },
+    {
+      "at": "2026-11-26T23:32:44.358Z",
+      "event": "gate edges: passed"
+    },
+    {
+      "at": "2026-11-26T23:32:44.375Z",
+      "event": "advance -> verify"
+    },
+    {
+      "at": "2026-11-26T23:32:44.392Z",
+      "event": "gate verify: passed"
+    },
+    {
+      "at": "2026-11-26T23:32:44.408Z",
+      "event": "advance -> report"
+    },
+    {
+      "at": "2026-11-26T23:33:07.893Z",
+      "event": "gate report: passed"
+    },
+    {
+      "at": "2026-11-26T23:33:07.909Z",
+      "event": "advance -> redteam"
+    }
+  ]
+}
