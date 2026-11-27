@@ -784,6 +784,38 @@ SMELT also supplies the mechanism: the second visit **reduces the attention sink
 
 **Verdict:** looping is not rejected, it is untested under the conditions where it is claimed to help. The correct next test gives the looped arm a shallower base so that parameters, FLOPs and KV all match.
 
+### 34. The budget-matched loop test: looping loses both ways at 12.7M
+
+SMELT (arXiv 2609.01343) requires per-token FLOPs, parameters and KV cache to match, so section 33's +33%-compute comparison was replaced with one that holds the number of layer passes fixed at twelve.
+
+| 12 layer passes, 2,500 steps, real byte text | stored blocks | params | val CE | wall-clock |
+|---|---|---|---|---|
+| plain baseline | 12 | 12.66M | **1.0127** | 444 s |
+| middle 4 looped twice | 12 | 12.66M | 1.0313 | 589 s |
+| middle 4 looped twice, 8 stored blocks | 8 | 8.46M | 1.0923 | 467 s |
+
+**Looping loses in both directions.** At equal parameters it costs +0.019 CE and 33% more compute; at equal compute it costs +0.080 CE with 33% fewer parameters. The per-pass gates again stayed at their initialisation (0.12 first pass, 0.88 second) in every run, the same frozen-objective effect that stalled the section-30 pruning gates.
+
+**What remains untested is the one cell SMELT actually claims.** Their recipe widens the stored blocks so that a looped model has the *same* parameter count as the unlooped baseline: fewer, wider blocks, each run twice. Our 8-block arm kept width fixed, which trades parameters away — the unfavourable direction. So this is a negative for "loop the middle without replacing the lost capacity", not a refutation of SMELT, whose gains (6.8-18% of FLOPs on the compute-optimal frontier) were measured from 1B to 54B.
+
+The scale story is consistent: Loopie (arXiv 2607.16051) states the prior plainly — given N-fold pretraining compute, increasing parameters N-fold usually beats looping N times — and both SMELT and GLM-5.4 buy that back only at large scale or by converting an already-pretrained model.
+
+**Verdict:** looping does not pay at 12.7M parameters on this data and budget, in either the extra-compute or the lost-capacity form. The widening variant is the only live cell, and the honest expected payoff there is single-digit percent, not a step change.
+
+### 35. What the sleep literature says, and why a notebook is not enough
+
+The question asked was whether a model that writes its own pages into its own notebook becomes self-improving. The 2026 literature answers in two halves.
+
+**Half one: the notebook is real, and writing it yourself is a published mechanism.** Self-Notes (Lanchantin et al., NeurIPS 2023, arXiv 2305.00833) lets the model "deviate from the input context at any time to explicitly think and write down its thoughts", which "can outperform chain-of-thought and scratchpad methods". RCMEM (arXiv 2610.24187) applies context management plus external memory at **0.4M-25M parameters** — our exact range — and reduces computation time on problems with repeated intermediate steps.
+
+**Half two: notes alone have a provable ceiling.** "Contextual Agentic Memory is a Memo, Not True Memory" (arXiv 2604.27707) argues that vector stores, RAG, scratchpads and context management "do not implement memory: they implement lookup", and that conflating the two yields "agents that accumulate notes indefinitely without developing expertise, face a provable generalization ceiling on compositionally novel tasks that no increase in context size or retrieval quality can overcome". Retrieval generalizes by similarity to stored cases; weights generalize by applying rules to unseen inputs. Their neuroscience frame is Complementary Learning Systems: fast exemplar storage plus slow weight consolidation, of which current AI implements only the first half.
+
+**What closes the gap is a sleep phase, and Google Research published the recipe.** "Language Models Need Sleep" (Behrouz and Mirrokni, arXiv 2606.03979, October 2026) distils short-term memories into stable long-term knowledge through two stages: **Knowledge Seeding**, an upward distillation in which the memories of a smaller self are distilled into a larger network "to provide more capacity while preserving the knowledge", and **Dreaming**, a self-improvement phase in which the model uses RL to "generate a curriculum of synthetic data to rehearse new knowledge and refine existing capabilities without human supervision". Related work includes offline recurrent passes that update fast weights (arXiv 2605.26099), sleep-consolidated memory with algorithmic forgetting (arXiv 2604.20943), and Self-Improvement Memory for continual recursive self-improvement (arXiv 2611.18856).
+
+**What this means for our design.** We built the hippocampal half — a window plus a retrieval cache — and measured that its write rule is the bottleneck (oracle 0.82, surprise 0.21-0.25, cosine up to 1.000). The neocortical half is a training loop, not an architecture: replay, self-generated rehearsal, and periodic consolidation into the weights. It is testable at 12.7M, which is why the next experiment is a sleep cycle rather than another attention variant.
+
+**The precise answer to "wouldn't that make it self-improving":** writing pages gives experience; only consolidation turns experience into skill. A model that writes more notes without a sleep phase grows a longer diary and hits the ceiling the memo paper proves.
+
 ## Contradictions and gaps
 
 - **G1** (missing/closed): The paper ships no code, so the causality reading cannot be checked against an implementation; the text says future-pairing with no shift.
@@ -793,6 +825,7 @@ SMELT also supplies the mechanism: the second visit **reduces the attention sink
 - **G5** (missing/closed): Whether Plücker keys beat cosine on trained states was unknown; closed by E0 with the numbers in §7.
 - **G21** (closed, positive): The architecture reaches accuracy parity — local attention plus a 24-key cosine-retrieved cache scores 1.000 against full attention's 1.000 and local-only 0.047, at identical parameter count (§23).
 - **G22** (closed, refuted on this stack): The efficiency claim fails in §24 — flex-window is 2x slower than dense and OOMs at 2,048, kNN is 4.4x slower and OOMs at 1,024. Causes: dense SDPA uses a fused FlashAttention kernel while flex does not, and the retrieval path allocates per-head gathers. Needs ANN pre-pass and a fused windowed kernel.
+- **G33** (closed, negative): Budget-matched looping at 12.7M — 8 stored blocks with the middle 4 looped twice reaches 1.0923 CE at the same 12 passes where the plain 12-block model reaches 1.0127, and the equal-parameter version reaches 1.0313 at +33% compute. Looping loses both ways; only the widened-block variant from SMELT is untested.
 - **G32** (open, mis-specified): Looping the middle 4 of 12 layers cost +0.019 CE and +33% compute at 12.7M, but the looped arm was not budget-matched (SMELT requires equal parameters/FLOPs/KV). The claim that looping helps is therefore untested here, not refuted.
 - **G31** (closed, positive): Serving measured with a KV cache — at 8,192 context the windowed decoder uses 65x less KV memory (195 to 3.0 MiB) and decodes 9.7x faster (12.3 to 119 tok/s), and its 32,768 row is identical to 8k because the cache is bounded by 2W. Batch 1, Python decode loop; full-attention 32k projected.
 - **G30** (closed, positive): The context speedup keeps growing — training 4.10x at 16,384 tokens, inference 7.0x at 32,768 and 13.3x at 65,536, with dense throughput halving per doubling and tiled flat at ~285k tok/s. Ceiling: attention stops dominating around 13x, and tiled uses ~20% more memory.
