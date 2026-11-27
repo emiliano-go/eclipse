@@ -149,6 +149,20 @@ Each row takes one *mechanism* from one paper and one *finding* from another and
 
 **X13. MLA is a linear state with a different name, which makes X3 testable.** MLA's latent is a compressed summary of the past, exactly like a linear-attention state, and HOLA's result is that an exact cache read *inside the same softmax* as that state beats either alone ([S8], C9). Reading X3, X12 and HOLA together: **a latent KV cache plus a small exact window, both read in one softmax, is the cheapest complete memory** — compressed for reach, exact for recall, and bounded on both axes.
 
+**X14. The window is the thing to sleep on, and nobody sleeps a windowed model.** The sleep paper does not consolidate a notebook: it "periodically converts recent context into persistent fast weights **before clearing its key-value cache**", using N offline passes and a learned local update rule in SSM blocks ([S16], C19), and it explicitly "shifts extra computation to sleep while preserving the latency of wake-time prediction" ([S16], C21). That is a description of a model with a bounded working buffer — which is us. The join: **our window is exactly the context that should be consolidated and cleared**, and the operation is free at inference because sleep happens between sessions.
+
+Nobody has run sleep on a *windowed* model. The published versions consolidate into SSMs or a general transformer, both of which must decide *what* to keep from an unbounded cache. We never have that problem: the window already decided.
+
+*Cheapest test:* at the end of a 512-token window, run N offline passes over it with a learned write into the FFN's second matrix (a fast-weight outer product), clear the window, measure end-task accuracy against a no-sleep control at equal total compute.
+
+**X15. Offline recurrence and looping are the same operation on different axes, and the cheaper one wins.** SMELT loops *layers* on the current token; the sleep paper loops *passes over the context* ([S16], C19). Both buy depth without parameters, and both cost compute in proportion to the number of passes. The join: **loop the context, not the weights** — a pass over a 512-token window is a batched matmul (cheap and parallel), while an extra layer pass is sequential. If X15 holds, the sleep loop is the cheaper way to spend the same compute, and our earlier loop experiments measured the expensive axis.
+
+**X16. The two-dimensional router: experts across width, layers across depth.** MoE routes a token to a subset of **experts** in the same layer ([S2], C1). Hyper-connections let the network "adjust the strength of connections between features at different depths and **dynamically rearrange layers**" ([S17], C20). Those are the same decision made on two axes of the same tensor. Nobody has unified them into **one router that picks (layer, expert) pairs** — which is the natural next step and it is cheap to implement: concatenate the depth and expert logits, softmax jointly, and cap the total number of (layer, expert) slots per token.
+
+*Why it could click:* if the model can choose *how deep* and *which expert* with one budget, it can allocate compute per token instead of per layer — the thing every adaptive-compute paper wants — and both halves already exist in production systems.
+
+**X17. Gating removes the need for explicit attention sinks, which removes a special case from the window.** Streaming models add explicit sink tokens because "window attention collapses once the input length exceeds the cache size" (arXiv 2309.17453). Gated attention reports that a head-specific sigmoid "mitigates attention sink" as a side effect ([S12], C14). The join: **a gated window may not need sinks at all**, and if so, the streaming special case disappears — no reserved tokens, no fixed first-token policy, just a gate. Nobody has tested a gated window in a streaming setting.
+
 ## Contradictions and gaps
 
 - **Absence of a paper is weak evidence.** Five searches over 2025-2026 literature did not find per-head mechanism routing, but the field ships monthly and a missing hit is not a proof of novelty.

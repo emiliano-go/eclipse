@@ -3,7 +3,7 @@
   "slug": "which-2026-efficiency-mechanisms-are-never-combi",
   "question": "Which 2026 efficiency mechanisms are never combined, and which untried pairings would benefit a small windowed byte-level model?",
   "createdAt": "2026-11-27T20:43:17.027Z",
-  "updatedAt": "2026-11-27T20:57:44.078Z",
+  "updatedAt": "2026-11-27T21:00:50.255Z",
   "stage": "verify",
   "gates": {
     "brief": {
@@ -53,7 +53,7 @@
       "minutes": 45
     },
     "used": {
-      "searches": 66,
+      "searches": 90,
       "pages": 3,
       "minutes": 0
     }
@@ -204,6 +204,22 @@
       "type": "primary",
       "title": "DeepSeek-V2: Multi-head Latent Attention and DeepSeekMoE",
       "published": "2024-05-07",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S16",
+      "url": "https://arxiv.org/abs/2605.26099",
+      "type": "primary",
+      "title": "Do Language Models Need Sleep? Offline Recurrence for Improved Online Inference",
+      "published": "2026-05-25",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S17",
+      "url": "https://arxiv.org/abs/2409.19606",
+      "type": "primary",
+      "title": "Hyper-Connections",
+      "published": "2024-09-30",
       "retrieved": "2026-11-27"
     }
   ],
@@ -405,6 +421,39 @@
       "status": "supported",
       "quote": "yielding substantial performance gains, this diversification fundamentally compromises the identity mapping property",
       "subquestion": "Q1"
+    },
+    {
+      "id": "C19",
+      "statement": "A sleep-like consolidation periodically converts recent context into persistent fast weights before clearing the key-value cache, using N offline recurrent passes over the accumulated context and a learned local update rule, and larger N improves performance most on deeper-reasoning examples.",
+      "sourceIds": [
+        "S16"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "the model periodically converts recent context into persistent fast weights before clearing its key-value cache. During sleep, the model performs N offline recurrent passes over the accumulated context and updates the fast weights in its state-space model (SSM) blocks through a learned local rule",
+      "subquestion": "Q3"
+    },
+    {
+      "id": "C20",
+      "statement": "Hyper-connections address the seesaw effect between gradient vanishing and representation collapse, and allow the network to adjust connection strength across depths and dynamically rearrange layers.",
+      "sourceIds": [
+        "S17"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "hyper-connections allow the network to adjust the strength of connections between features at different depths and dynamically rearrange layers",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C21",
+      "statement": "Sleep shifts computation away from wake time: consolidation happens offline so that online prediction latency is preserved.",
+      "sourceIds": [
+        "S16"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "this shifts extra computation to sleep while preserving the latency of wake-time prediction",
+      "subquestion": "Q3"
     }
   ],
   "gaps": [],
