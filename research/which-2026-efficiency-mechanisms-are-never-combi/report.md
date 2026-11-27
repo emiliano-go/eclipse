@@ -70,6 +70,65 @@ The combination — a learned selector over blocks feeding HOLA's exact-KV branc
 
 The blind-head probe (teacher-force the answer, measure the needle attention the selector forfeits) is a tool, not a result, and it was applied only to sparse-attention models ([S6], C7). Applied to KDA/GDN hybrids it becomes "which linear layers are blind" — a cheap diagnostic that could show our hybrid layers are where long-range recall dies, before we build anything.
 
+## Synthesis: the combined architecture nobody has published
+
+Stacking the ranking with the gaps gives one design. It is not a new idea in any single part; it is the composition that has no paper.
+
+**The stack, layer by layer (12 layers, d=256, 4 heads):**
+
+| component | what it is | evidence it pays |
+|---|---|---|
+| heads 2-3 | sliding window, 128 tokens | -3.9% loss at equal serving cost ([S1], C3) |
+| head 1 | linear recurrent state (Gated DeltaNet-style) | -4.2% as a layer, far cheaper per token ([S1], C3) |
+| head 0 | attends the top-k blocks chosen by a learned selector, costs O(k) per token | blind-head repair: 54.1 -> 97.5% retrieval from a few heads ([S6], C7); selector must sit in the logits ([S7], C8) |
+| FFN | 16 routed experts, top-2, active width unchanged | -5.5 to -5.7%, 0.079-0.112 nats at equal active parameters ([S1], C3; [S2], C1) |
+| middle block | run twice, budget-matched | 6.8-18% of training FLOPs on the compute-optimal frontier |
+
+**Why this composition is the one that could click.** The four pieces attack four *different* budgets and do not compete:
+
+- The window bounds **KV cache** and short-range compute.
+- The linear head bounds **long-range** cost at O(1) per token.
+- The retrieval head bounds **exact recall** cost at O(k), independent of context length.
+- The experts multiply **stored capacity** without touching active FLOPs.
+
+Every previous experiment in our project changed one budget and paid on another: DCA cost parameters, looping cost compute, pruning cost quality, the window cost recall (0.047 without a global head). This stack changes each budget in the direction that is free.
+
+**The honest cost math at 1,024 tokens**, per token, in units of one window head (4·d·W with W=128):
+
+- 3 window heads: 3 units
+- 1 linear head: ~0.1 unit
+- 1 retrieval head over k=8 blocks of 64: ~2 units
+- total attention: ~5 units against 4 for the plain window — **inside 25%**
+
+And at 64,000 tokens the same layer costs the same 5 units, because nothing in it scales with sequence length. That is the whole argument: the hybrid becomes sequence-length-independent while keeping one head of exact recall and one of unbounded reach.
+
+**The cheapest test of the click** is not the full stack: it is **head 0 only**. Take the current 12-layer windowed model (1.0127 CE), give head 0 a learned block selector over the past with k=8, and measure recall and CE. If recall moves from 0.047 toward the 1.000 that a full head reaches, while CE stays at or below 1.0146 (the full-head result), then the retrieval head is strictly better than a global head on cost and the rest of the stack becomes worth building.
+
+**The failure mode to watch:** the selector is trained by the LM loss only through the attention softmax ([S7], C8), and our own history says a memory read that is not inside that softmax never learns (0.039). The retrieval head is inside it by construction, which is the only reason to expect a different outcome.
+## Component cross-references: parts of different papers that have never met
+
+Each row takes one *mechanism* from one paper and one *finding* from another and states the join. These are the most concrete leads in the whole run, because both halves are already measured.
+
+**X1. Blind heads are probably the sink heads.** SMELT reports that a second pass over the same layers "reduces the attention sink and redirects mass toward content-relevant tokens" (arXiv 2609.01343). The blind-head paper reports that some heads forfeit the needle because a mean-pooled summary dilutes it (arXiv 2611.21917, [S6], C7). The join: **a blind head may simply be a head whose sink dominates its attention mass**. If so, the expensive teacher-forcing calibration probe can be replaced by a free statistic — sink mass per head — and the repair (give those heads full attention) becomes automatic.
+
+*Cheapest test:* no training. Measure per-head sink mass and per-head recall loss on our 12.7M model, correlate. If r is high, we have a one-line diagnostic for any model.
+
+**X2. Consolidate by splitting the geometrically central experts.** Knowledge Seeding grows capacity by distilling a smaller self into a larger network (arXiv 2606.03979). MoE continual learning freezes historical experts' retrieval keys (arXiv 2611.18417, [S5], C6). The myth paper shows routing is linear, so usage follows hidden-state geometry, and that load-balancing suppresses shared directions (arXiv 2604.09780, [S11], C12). The join: **at the sleep boundary, split the experts that sit on the most-used directions**, duplicate them with noise, and freeze the originals' keys. Capacity grows where the data actually is, and nothing is forgotten because the old keys are pinned.
+
+*Cheapest test:* log expert usage over a few hundred batches; split the top-2 experts; measure loss immediately after the split and after 200 recovery steps.
+
+**X3. One memory module that three papers each built a third of.** HOLA writes a bounded exact KV cache by prediction residual and reads it with a decoupled RMSNorm-γ inside the softmax (arXiv 2607.02303, [S8], C9). SAS trains a selector whose scores are injected into the softmax logits in log form (arXiv 2609.13141, [S7], C8). The eviction-gating paper proves the gate must sit **inside** the normaliser and that discarded mass is recovered best by parameter-free **centroids** read in the same softmax (arXiv 2611.07605). The join: **write centroids (not raw keys) by surprise, score them with a learned selector, and normalise their mass against the window** — one module, three published thirds, no paper has all three.
+
+*This is exactly our retrieval head.* It says the head should read centroids, score them, and let the window's mass compete.
+
+**X4. The note is the index.** Self-Notes lets the model write thoughts into its context as it reads (arXiv 2305.00833). GLM-5.4's second loop **reuses the first loop's sparse attention indices** and finds it performs "nearly identically to recomputing indices on every pass". The join: **when the model writes a note, record which blocks it attended at that moment**, and let later passes (or later notes) reuse that index instead of searching again. Nobody has joined self-notes with index reuse, and it makes notes active pointers rather than passive text.
+
+**X5. The conversion order.** Four papers convert a pretrained dense model into something else: Priming to a hybrid (arXiv 2605.08301, [S3], C5), DOT-MoE to experts (arXiv 2606.01666, [S4], C4), SMELT to a looped stack, GLM-5.4 to a looped stack by continued training. Nobody states an order. The natural one given their requirements: **MoEfy first** (partitions a dense FFN, needs no attention changes), **then hybridise** (needs a working attention stack), **then loop** (needs a balanced middle block). Each stage is a short alignment, and each later stage can reuse the earlier stage's checkpoint.
+
+**X6. The load-balance loss is bad norm control.** Hyperball pins the Frobenius norm of each weight matrix and of its update, which is why it fixes learning-rate transfer across widths and depths (arXiv 2606.16899). The MoE myth paper says the load-balancing loss "suppresses shared hidden state directions to maintain routing diversity" (arXiv 2604.09780, [S11], C12). The join: **replace the aux penalty with a norm constraint on the router**, so diversity comes from geometry rather than from a term that deletes shared directions. This matters at our batch size of 8, which the same paper flags as the collapse regime.
+
+**X7. Looping is only viable after the kernel work.** SMELT's budget matching assumes a fixed per-layer cost. Our tiled layers already launch 192 kernels per forward; looping the middle doubles that. The join: **measure looping under the fusion-first configuration**, because a 4.5x kernel win and a 33% loop cost are the same currency. The earlier loop experiments ([report 33-34]) were run before bf16 and compile, so their absolute costs are 3x pessimistic; the *relative* conclusion (looping lost) is unaffected, but the viable-loop window may widen.
+
 ## Contradictions and gaps
 
 - **Absence of a paper is weak evidence.** Five searches over 2025-2026 literature did not find per-head mechanism routing, but the field ships monthly and a missing hit is not a proof of novelty.
