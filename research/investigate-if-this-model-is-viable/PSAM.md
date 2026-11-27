@@ -83,3 +83,17 @@ Dense→hybrid priming, aux-free routing, Muon. All three are measured or produc
 ## Honest status
 
 Nothing here is invented from nothing: every part is published, and the novelty is the **combination** — information-defined units used as the addressable unit of attention, compression and retrieval, with per-branch normalisation. The parts that are measured are labelled with numbers; the parts that are only argued are labelled as predictions.
+
+## How to evaluate it properly
+
+Four families, in increasing cost. Nothing is claimed until the first three pass.
+
+**1. Matched perplexity (cheapest gate).** Bits-per-byte on held-out text, same tokenizer, same data order, same step count as the control. Report BPB, never raw CE across tokenizers (constraint H8 in the report). Control: the byte-aligned ablation, which is the same model with fixed 48-byte chunks — this isolates claim N1.
+
+**2. Retrieval at distance.** Needle-in-a-Haystack and BABILong are the two suites the SWA comparison used (arXiv 2608.28444), so results are directly comparable to published SWA and linear-attention numbers. Distances: 1k, 16k, 256k, 1M. Metric: exact-match accuracy, plus Recall@1 on the lexical LIMIT benchmark, where the dilution paper reports 13.5% at a million tokens against 2.9% for dense retrieval (arXiv 2607.01538).
+
+**3. Cost accounting at each length.** KV bytes, prefill tokens/s, peak memory. This is where PSAM is supposed to win and where most papers are silent: a quality number without its cost is not a result.
+
+**4. Ablations, one at a time.** local only; local + compressed; local + selective; all three. Sinks on/off. Patch boundaries vs fixed strides. Each ablation must move one variable and keep the step count identical.
+
+**Protocol discipline.** Same tokenizer, same data, same steps, paired seeds, three seeds for any claim above 0.02 nats, and every negative kept in the table. The report's rule applies unchanged: untested is recorded as untested, never as failed.
