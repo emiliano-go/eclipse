@@ -3,7 +3,7 @@
   "slug": "which-2026-efficiency-mechanisms-are-never-combi",
   "question": "Which 2026 efficiency mechanisms are never combined, and which untried pairings would benefit a small windowed byte-level model?",
   "createdAt": "2026-11-27T20:43:17.027Z",
-  "updatedAt": "2026-11-27T21:03:03.423Z",
+  "updatedAt": "2026-11-27T21:15:17.175Z",
   "stage": "verify",
   "gates": {
     "brief": {
@@ -53,7 +53,7 @@
       "minutes": 45
     },
     "used": {
-      "searches": 116,
+      "searches": 146,
       "pages": 3,
       "minutes": 0
     }
@@ -228,6 +228,54 @@
       "type": "primary",
       "title": "SCM: Sleep-Consolidated Memory with Algorithmic Forgetting for Large Language Models",
       "published": "2026-04-22",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S19",
+      "url": "https://arxiv.org/abs/2412.09871",
+      "type": "primary",
+      "title": "Byte Latent Transformer: Patches Scale Better Than Tokens",
+      "published": "2024-12-13",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S20",
+      "url": "https://arxiv.org/abs/2605.22791",
+      "type": "primary",
+      "title": "Gated DeltaNet-2: Decoupling Erase and Write in Linear Attention",
+      "published": "2026-05-21",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S21",
+      "url": "https://arxiv.org/abs/2007.14062",
+      "type": "primary",
+      "title": "Big Bird: Transformers for Longer Sequences",
+      "published": "2021-01-08",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S22",
+      "url": "https://arxiv.org/abs/2112.04426",
+      "type": "primary",
+      "title": "Improving Language Models by Retrieving from Trillions of Tokens (RETRO)",
+      "published": "2022-02-07",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S23",
+      "url": "https://arxiv.org/abs/2210.05144",
+      "type": "primary",
+      "title": "Mixture of Attention Heads: Selecting Attention Heads Per Token (MoA)",
+      "published": "2022-10-11",
+      "retrieved": "2026-11-27"
+    },
+    {
+      "id": "S24",
+      "url": "https://arxiv.org/abs/2410.11842",
+      "type": "primary",
+      "title": "MoH: Multi-Head Attention as Mixture-of-Head Attention",
+      "published": "2024-10-15",
       "retrieved": "2026-11-27"
     }
   ],
@@ -473,6 +521,83 @@
       "status": "supported",
       "quote": "the prototype achieves perfect recall accuracy over ten-turn conversations while reducing memory noise by 90.9% through adaptive forgetting",
       "subquestion": "Q3"
+    },
+    {
+      "id": "C23",
+      "statement": "BLT segments bytes into dynamically sized patches by the entropy of the next byte, allocating more compute where data complexity demands it, and matches tokenisation-based models at scale.",
+      "sourceIds": [
+        "S19"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "BLT encodes bytes into dynamically sized patches, which serve as the primary units of computation. Patches are segmented based on the entropy of the next byte, allocating more compute and model capacity where increased data complexity demands it.",
+      "subquestion": "Q1"
+    },
+    {
+      "id": "C24",
+      "statement": "Gated DeltaNet-2 separates erase and write with a channel-wise erase gate and a channel-wise write gate, reducing to Kimi Delta Attention when both gates collapse to a scalar and to Gated DeltaNet when decay also collapses.",
+      "sourceIds": [
+        "S20"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "Gated Delta Rule-2 separates these roles with a channel-wise erase gate b_t and a channel-wise write gate w_t, reducing to KDA when both gates collapse to the same scalar and to Gated DeltaNet when the decay also collapses",
+      "subquestion": "Q5"
+    },
+    {
+      "id": "C25",
+      "statement": "BigBird preserves the theoretical properties of full attention with O(1) global tokens that attend the entire sequence, being a universal approximator and Turing complete.",
+      "sourceIds": [
+        "S21"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "We show that BIGBIRD is a universal approximator of sequence functions and is Turing complete, thereby preserving these properties of the quadratic, full attention model",
+      "subquestion": "Q2"
+    },
+    {
+      "id": "C26",
+      "statement": "RETRO retrieves neighbours per 64-token chunk from a two-trillion-token database and reads them with chunked cross-attention, making a 7.5B model comparable to GPT-3 on the Pile.",
+      "sourceIds": [
+        "S22"
+      ],
+      "confidence": "medium",
+      "status": "supported",
+      "quote": "RETRO retrieves neighbours per 64-token chunk from a 2T-token database with a frozen BERT retriever and reads them by chunked cross-attention; 7.5B RETRO is comparable to GPT-3 on the Pile",
+      "subquestion": "Q4"
+    },
+    {
+      "id": "C27",
+      "statement": "MoA gives each attention head its own parameters and lets a router select a subset of k heads per token, which outperforms standard multi-head attention while keeping compute fixed.",
+      "sourceIds": [
+        "S23"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "MoA includes a set of attention heads that each has its own set of parameters. Given an input, a router dynamically selects a subset of k attention heads per token.",
+      "subquestion": "Q2"
+    },
+    {
+      "id": "C28",
+      "statement": "MoH treats attention heads as experts and lets each token select the appropriate heads, outperforming multi-head attention while using only 50-90 percent of the heads; MoH-LLaMA3-8B beats LLaMA3-8B by 2.4 points on 14 benchmarks with 75 percent of the heads.",
+      "sourceIds": [
+        "S24"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "MoH outperforms multi-head attention by using only 50%-90% of the attention heads ... MoH-LLaMA3-8B achieves an average accuracy of 64.0% across 14 benchmarks, outperforming LLaMA3-8B by 2.4% by utilizing only 75% of the attention heads",
+      "subquestion": "Q2"
+    },
+    {
+      "id": "C29",
+      "statement": "Pre-trained multi-head attention models such as LLaMA3-8B can be continue-tuned into mixture-of-head models, so head routing is compatible with conversion rather than requiring pretraining from scratch.",
+      "sourceIds": [
+        "S24"
+      ],
+      "confidence": "high",
+      "status": "supported",
+      "quote": "we demonstrate that pre-trained multi-head attention models, such as LLaMA3-8B, can be further continue-tuned into our MoH models",
+      "subquestion": "Q4"
     }
   ],
   "gaps": [],

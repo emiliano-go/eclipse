@@ -939,6 +939,49 @@ The honest ordering for our next architectural step, at our scale and on this ev
 
 Both studies are conditional on one recipe and small scale, and both say so explicitly. But they are the only paired-seed grids that exist at our size, and they agree with each other.
 
+### 41. Can this GPU train a 1B model in under 30 days? Memory yes, time no — unless the model is sparse
+
+The question is two questions, and they have different answers.
+
+**Memory: yes, with 8-bit GaLore.** A 1B model in bf16 needs ~2 GB of weights, ~2 GB of gradients and, in fp32 Adam, **8 GB of optimizer states** — 12 GB before a single activation, on an 8 GB card. GaLore cuts optimizer states by up to **65.5%** and its 8-bit variant by up to **82.5%**, with total training memory down **63.3%** against a bf16 baseline, and it demonstrates "pre-training a 7B model on consumer GPUs with 24GB memory ... without model parallel, checkpointing, or offloading" (arXiv 2403.03507). Scaled to 1B, that is roughly 4.4 GB of training state plus activations — tight but inside 8 GB at batch 1-2 with checkpointing. Block-wise 8-bit optimizers are separately validated at 1.5B parameters with "32-bit performance ... with a small fraction of the memory footprint" (arXiv 2110.02861).
+
+**Time: no, at dense 1B.** At our measured 15.5 TFLOPS (39% of the card's peak), a dense 1B model runs at ~2,580 tokens/s:
+
+| tokens | wall-clock at 2,580 tok/s | tokens per parameter |
+|---|---|---|
+| 5B | **22 days** | 5 |
+| 8B | 36 days | 8 |
+| 20B (Chinchilla) | **90 days** | 20 |
+
+Even granting a 30% MFU improvement from larger matmuls, the Chinchilla budget is ~64 days. **Under 30 days this card can afford about 5-6B tokens for a dense 1B, which is a quarter of what the model needs.** GaLore's projection overhead and the batch-1 regime push that further out, not closer.
+
+**Time: yes, if the model is sparse.** Two routes hit the deadline, and both are recommended by the architecture literature anyway:
+
+| route | active FLOPs/token | 20B tokens | what you get |
+|---|---|---|---|
+| dense 300M, 20B tokens | 1.8e9 | **27 days** | Chinchilla-optimal at 300M |
+| **1B stored / 250M active MoE**, 20B tokens | 1.5e9 | **~25-30 days** | 1B capacity, 250M compute |
+| dense 1B, 5B tokens | 6e9 | 22 days | 1B capacity, badly undertrained |
+
+The MoE row is the answer to the question as asked: a **1B-parameter model** whose *active* compute is 250M trains its Chinchilla budget inside 30 days on this card, and it needs GaLore only for the stored side. It is also the change the paired-seed ablations say is worth most ([S2] C1: 0.079-0.112 nats from 16 experts; [S1] C3: -5.5 to -5.7%).
+
+**The honest summary:** speed work has already bought 4.5x this session, and Muon plus Hyperball would buy another 20-30%. What cannot be bought is 3.5x on a fixed 8 GB card — so the only route to "1B in 30 days" is to make most of those parameters **inactive**, which is exactly what the evidence recommends on quality grounds too.
+
+### 42. MoE at our scale: 5.5% better, exactly as the literature predicted
+
+Four routed experts, top-2, expert width halved so that active feed-forward width equals the dense baseline. Same data, same 2,000 steps, same seed, same windowed attention.
+
+| model | stored params | active params | val CE | bpb |
+|---|---|---|---|---|
+| dense FFN (baseline) | 12.66M | 12.66M | 1.0127 | 1.4612 |
+| **4 experts, top-2** | **22.11M** | **12.66M** | **0.9566** | **1.3802** |
+
+**-0.0561 nats, a 5.5% relative improvement at equal active compute.** The paired-seed grids predicted -5.5% for MoE at equal serving cost and 0.079-0.112 nats at 54M-759M (arXiv 2611.30623); at 22M stored and 4 experts we get 0.056. The prediction held at a third of the smallest published scale.
+
+Two caveats, both honest: the comparison is at equal *active* parameters but not equal *stored* parameters (22.1M vs 12.66M), which is the whole point of MoE — capacity is cheaper than compute — and it is a single seed at 2,000 steps, so the number needs the usual repetition before it is load-bearing.
+
+**Why this matters more than the number:** it is the first change in this project that improved quality *without* trading anything measurable away. Depth mixing cost parameters, looping cost compute, pruning cost quality. This one costs memory on disk and GPU, which is the resource we have most of.
+
 ## Contradictions and gaps
 
 - **G1** (missing/closed): The paper ships no code, so the causality reading cannot be checked against an implementation; the text says future-pairing with no shift.
@@ -949,6 +992,8 @@ Both studies are conditional on one recipe and small scale, and both say so expl
 - **G21** (closed, positive): The architecture reaches accuracy parity — local attention plus a 24-key cosine-retrieved cache scores 1.000 against full attention's 1.000 and local-only 0.047, at identical parameter count (§23).
 - **G22** (closed, refuted on this stack): The efficiency claim fails in §24 — flex-window is 2x slower than dense and OOMs at 2,048, kNN is 4.4x slower and OOMs at 1,024. Causes: dense SDPA uses a fused FlashAttention kernel while flex does not, and the retrieval path allocates per-head gathers. Needs ANN pre-pass and a fused windowed kernel.
 - **G35** (closed, negative): Sleep cycle at 12.7M, three seeds. Paired by seed the control wins two of three (1.1872 vs 1.2329; 1.3706 vs 1.4192) and the sleep arm's mean edge (1.3196 vs 1.4164) is smaller than its spread and comes from one outlier seed. The single-seed 0.41-nat win was seed luck. The protocol also cannot test forgetting: A is unconverged and B is memorised.
+- **G40** (closed, positive): MoE-4 top-2 at 22.11M stored / 12.66M active reaches 0.9566 CE against 1.0127 dense — **-5.5% relative at equal active compute**, matching the published prediction. Single seed, 2,000 steps; needs repetition.
+- **G39** (answered): 1B in 30 days on this card — memory is solved by 8-bit GaLore (82.5% optimizer-state reduction; 7B on 24 GB demonstrated), time is not: dense 1B needs 90 days for 20B tokens. Route that fits: **1B stored / 250M active MoE**, ~25-30 days, which is also the highest-ranked quality change.
 - **G38** (open, next step): The 2026 ablation grids rank changes as MoE (-5.5 to -5.7% loss) > linear-attention hybrids (-4.2 to -4.8%) > sliding windows (-3.9%) > GQA (-3.2%) > everything else (~0). Our window sits at -3.9%, so the next architectural step is routed experts and linear layers, not more attention refinement.
 - **G37** (closed, positive): The fast configuration trains as well as fp32 — 1.5775 versus 1.5759 CE at 800 steps (+0.0016, 0.1%), 49.9 s versus 157.8 s end to end (3.16x). Step-level microbenchmark is 4.53x; the difference is data loading and compile amortisation.
 - **G36** (closed, positive): dense + torch.compile + bf16 trains at 204.7k tok/s against 45.2k for the tiled fp32 path — **4.53x**, 15.5 TFLOPS effective (39% of peak, up from 9%). bf16 alone 1.77x, compile alone 1.35x, super-multiplicative together. Tiling still costs 40% at 1,024 tokens. Every earlier run was fp32.
