@@ -33,6 +33,7 @@ import torch.nn.functional as F
 sys.path.insert(0, "/home/eclipse/Documents/GitHub/eclipse/src")
 from byte_agent.model import RMSNorm, SwiGLU  # noqa: E402
 
+LAW_P = None      # when set, overrides the learned exponent for an eval sweep
 D, LAYERS, HEADS, FFN = 256, 12, 4, 1024
 HD = D // HEADS
 WINDOW = 64
@@ -64,6 +65,8 @@ class MemAttn(nn.Module):
         self.rope = OnFlyRoPE(HD)
         self.summary = nn.Linear(D, HD, bias=False)      # chunk key projection
         self.gate = nn.Linear(D, 1, bias=True)
+        self.len_slope = nn.Parameter(torch.full((), -2.0))  # sharpening strength
+        self.len_pow = nn.Parameter(torch.ones(()))         # exponent: 0.5, 1, 2
         with torch.no_grad():
             self.gate.weight.zero_()
             self.gate.bias.fill_(-4.0)                    # start closed, learn to open
@@ -194,6 +197,7 @@ class Notebook(nn.Module):
         return total / max(n, 1)
 
     def _layer(self, blk, h, pos, cache, li, gate_src, done, T, mem):
+        import math as _m
         attn = blk.attn
         q, k, v = attn.qkv(blk.n1(h)).chunk(3, dim=-1)
         k = attn.rope(attn.k_norm(k.view(1, T, HEADS, HD).transpose(1, 2)), pos)
@@ -207,16 +211,23 @@ class Notebook(nn.Module):
         C = lk.shape[2]
         kpos = torch.arange(done - (C - T), done + T, device=h.device)[None, :]
         mask = (kpos <= pos[:, None])[None, None]
-        y = F.scaled_dot_product_attention(q_, lk, lv, attn_mask=mask)
+        # length-aware scaling: logits grow with log2(context) so the gold key
+        # keeps its share of the softmax as the denominator grows
+        base = _m.log2(1.0 + done / WINDOW)
+        p = LAW_P if LAW_P is not None else float(torch.clamp(attn.len_pow, 0.25, 3.0))
+        tau = 1.0 + torch.nn.functional.softplus(attn.len_slope) * (base ** p)
+        y = F.scaled_dot_product_attention(q_ * tau, lk, lv, attn_mask=mask)
         if mem is not None:
             if True:
                 mk, mv = mem[li]
                 K = mk.shape[2]
                 mask2 = torch.ones(T, C + K, dtype=torch.bool, device=h.device)
                 mask2[:, :C] = mask[0, 0]
-                y = F.scaled_dot_product_attention(q_, torch.cat([lk, mk], dim=2),
-                                                   torch.cat([lv, mv], dim=2), attn_mask=mask2[None, None])
-                y = y * torch.sigmoid(attn.gate(gate_src)).unsqueeze(1)
+                # A3: separate softmax per source, so the retrieved patches never
+                # compete with the window inside one denominator (document-level sparsity)
+                y_win = F.scaled_dot_product_attention(q_, lk, lv, attn_mask=mask)
+                y_mem = F.scaled_dot_product_attention(q_, mk, mv)
+                y = y_win + torch.sigmoid(attn.gate(gate_src)).unsqueeze(1) * y_mem
         h = h + attn.out(y.transpose(1, 2).reshape(1, T, -1)) + blk.mlp(blk.n2(h))
         return h
 
@@ -290,11 +301,15 @@ def main():
             s_without[at:at + 32] = phrase[:32]
             s_with = s_with.to(dev); s_without = s_without.to(dev)
             r = {}
-            for name, use in (("window", False), ("notebook", True)):
-                ce_w = float(model.forward(s_with, at + 32, at + 64, use_notebook=use))
-                ce_wo = float(model.forward(s_without, at + 32, at + 64, use_notebook=use))
-                r[name] = {"with": round(ce_w, 4), "without": round(ce_wo, 4),
-                           "delta": round(ce_wo - ce_w, 4)}
+            global LAW_P
+            for law_p in (0.5, 1.0, 2.0):
+                LAW_P = law_p
+                for name, use in (("window", False), ("notebook", True)):
+                    ce_w = float(model.forward(s_with, at + 32, at + 64, use_notebook=use))
+                    ce_wo = float(model.forward(s_without, at + 32, at + 64, use_notebook=use))
+                    r[f"{name}_p{law_p}"] = {"with": round(ce_w, 4), "without": round(ce_wo, 4),
+                                             "delta": round(ce_wo - ce_w, 4)}
+            LAW_P = None
             r["distance"] = D
             rows.append(r)
             print(json.dumps(r), flush=True)
