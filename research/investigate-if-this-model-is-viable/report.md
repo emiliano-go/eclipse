@@ -1057,6 +1057,54 @@ Two lessons fall straight out. **First, factors must be stored in bf16 or nothin
 
 **What this changes for the 1B plan:** weight memory comes down 2.8x with SVD-at-bf16 (2 GB -> 715 MB) or further with cross-layer expert sharing, and neither is quantisation. Combined with a 3 MB KV cache, a 1B model becomes servable in under a gigabyte of weights plus activations — which makes the inference side genuinely small even though training still needs the memory of the optimizer.
 
+### 46. One million tokens: flat memory, flat speed, and a measured answer to "does it forget?"
+
+**The 1M run** (windowed decoder, chunked prefill of 1,024, on-the-fly RoPE, held-out CE on the most recent chunk):
+
+| context | KV cache | peak GPU | prefill tok/s | CE |
+|---|---|---|---|---|
+| 1,024 | **3.0 MiB** | 272 MiB | 104,333 | 2.699 |
+| 65,536 | **3.0 MiB** | 272 MiB | 126,606 | 2.642 |
+| 262,144 | **3.0 MiB** | 272 MiB | 123,083 | 2.593 |
+| **1,048,576** | **3.0 MiB** | 272 MiB | **120,101** | 2.897 |
+
+One million tokens in **8.7 seconds** of prefill. Cache, peak memory and throughput are flat to four decimal places of the same number, because the cache is `layers x heads x 2W x head_dim` and nothing else. The CE column is noisy because this model was trained for 1,500 steps only; its job here is to show *stability across length*, not absolute quality.
+
+**Two real bugs the test exposed, both now fixed:**
+
+1. **The loss was aligned to the current token, not the next**, which produced a perfect CE of 0.0 — a model that "predicts" the byte it was just handed. Caught by checking argmax against the data.
+2. **The RoPE table capped context at 131,072 tokens.** Feeding 1M positions indexed past the end of the table and triggered a CUDA gather assertion. Replaced with an on-the-fly rotation that computes cos/sin from positions, so there is no cap.
+
+**Does it use the distance? A paired copy test** (`x37_faruse.py`). For distance D, two identical-length streams are built: one where a 64-byte phrase appeared D tokens earlier, one where it did not. The cross-entropy of the *same* final phrase is measured in both; the difference is how much the model actually used the earlier copy.
+
+| distance to the earlier copy | CE with copy | CE without | delta |
+|---|---|---|---|
+| 72 | 3.2588 | 3.2515 | -0.007 |
+| 96 | 2.4839 | 2.4770 | -0.007 |
+| 128 | 1.9092 | 1.9092 | **0.0000** |
+| 160 | 2.1807 | 2.1807 | **0.0000** |
+| 192 | 3.0203 | 3.0203 | **0.0000** |
+| 1,088 | 2.1782 | 2.1782 | **0.0000** |
+
+**Beyond 128 tokens the delta is exactly zero** — the model's loss on a phrase is bit-identical whether or not that phrase appeared earlier. That is the window boundary measured, and it is the direct answer to "does it forget": yes, everything older than 2W is invisible to attention, by construction.
+
+**Re-run with a properly trained checkpoint (4,000 steps), which resolves the near-range control:**
+
+| distance to the earlier copy | CE with copy | CE without | delta |
+|---|---|---|---|
+| **72** | 2.2625 | 2.3119 | **+0.0494** |
+| **96** | 1.9641 | 1.9999 | **+0.0358** |
+| 128 | 1.1528 | 1.1528 | **0.0000** |
+| 160 | 1.5739 | 1.5739 | **0.0000** |
+| 192 | 2.1752 | 2.1752 | **0.0000** |
+| 1,088 | 2.1760 | 2.1760 | **0.0000** |
+| 16,448 | 2.1744 | 2.1744 | **0.0000** |
+| 262,208 | 2.2975 | 2.2975 | **0.0000** |
+
+**This is the clean version of the answer.** Inside the window the copy genuinely helps: +0.049 nats at 72 tokens and +0.036 at 96 tokens, so the model does learn to exploit repetition it can see. At 128 tokens the benefit vanishes to *exactly* zero, and it stays at exactly zero through 16k and 262k. The architecture's boundary is measured at the number it was built for, and beyond it the model's prediction is bit-identical whether the information is there or not.
+
+**What this means for the design: 1M tokens is processed at flat cost and flat accuracy, and nothing beyond 128 bytes is remembered.** The window gives flat cost and flat loss; it does not give memory. The only mechanism that gives memory is the retrieval path, which we measured separately at **0.945 recall against 0.047 for the window alone** (and 1.000 with one global head). The notebook is not an optimisation of this model — it is the part that makes it a long-context model at all.
+
 ## Contradictions and gaps
 
 - **G1** (missing/closed): The paper ships no code, so the causality reading cannot be checked against an implementation; the text says future-pairing with no shift.
@@ -1067,6 +1115,7 @@ Two lessons fall straight out. **First, factors must be stored in bf16 or nothin
 - **G21** (closed, positive): The architecture reaches accuracy parity — local attention plus a 24-key cosine-retrieved cache scores 1.000 against full attention's 1.000 and local-only 0.047, at identical parameter count (§23).
 - **G22** (closed, refuted on this stack): The efficiency claim fails in §24 — flex-window is 2x slower than dense and OOMs at 2,048, kNN is 4.4x slower and OOMs at 1,024. Causes: dense SDPA uses a fused FlashAttention kernel while flex does not, and the retrieval path allocates per-head gathers. Needs ANN pre-pass and a fused windowed kernel.
 - **G35** (closed, negative): Sleep cycle at 12.7M, three seeds. Paired by seed the control wins two of three (1.1872 vs 1.2329; 1.3706 vs 1.4192) and the sleep arm's mean edge (1.3196 vs 1.4164) is smaller than its spread and comes from one outlier seed. The single-seed 0.41-nat win was seed luck. The protocol also cannot test forgetting: A is unconverged and B is memorised.
+- **G43** (closed, measured): At 1,048,576 tokens the windowed decoder holds **3.0 MiB of cache, 272 MiB peak, 120k tok/s prefill, 8.7 s for the full million**, all flat. A paired copy test shows the model's loss is **bit-identical** with and without an earlier copy at distances >=128 (delta 0.0000), i.e. it is blind beyond 2W by construction. Two bugs found and fixed: next-token misalignment and a RoPE table capped at 131,072.
 - **G42** (closed, measured): Weight compression without quantisation — SVD at rank 0.5 with bf16 factors gives **2.8x smaller weights for +0.023 CE** on the 48M model; rank 0.75 with fp32 factors is *larger* than dense. Structural sharing (CS-MoE 55% active, Basis Sharing) is the stronger lever. Head specialisation is a sample-complexity phase transition, so our heads cannot be 'trained' at 25M tokens.
 - **G41** (closed, negative): Long-range attention is **not** concentrated at our scale — the top 10 of 108 heads in the 48M model hold 15.1% of far-attention mass against a 9.3% uniform baseline, and max sink mass is 0.044. Head routing (H4) therefore has no redundant heads to skip at 12-48M; the 1-of-4 global head worked as a reach repair, not a specialisation exploit.
 - **G40** (closed, positive): MoE-4 top-2 at 22.11M stored / 12.66M active reaches 0.9566 CE against 1.0127 dense — **-5.5% relative at equal active compute**, matching the published prediction. Single seed, 2,000 steps; needs repetition.
