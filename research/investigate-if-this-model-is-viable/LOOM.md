@@ -1182,3 +1182,26 @@ The successful designs (Memorizing Transformers, kNN-LM, RETRO, Unlimiformer) al
 The diagnostic (step 5) tells us which fix applies:
 - **If freezing the gate helps**: the gate is noise at 4K → apply the distance buckets (step 2) or shrink the gate to a constant (step 3)
 - **If freezing the gate doesn't help**: the read content is OOD → apply the persistent-store cross-stream training (step 1), the main fix
+
+## 37. The gate diagnostic: the read content is OOD, not the gate
+
+### 37.1 The measurement
+
+| gate condition | far span CE (aligned) | far span CE (no_copy) | far-delta |
+|---|---|---|---|
+| trained gate (as-is) | 15.5316 | 15.4664 | -0.0652 |
+| frozen constant (mean 1K value, 0.4996) | 15.7678 | 15.3890 | -0.3788 |
+| fully open (1.0) | 15.8262 | 15.3734 | -0.4528 |
+| **fully closed (0.0)** | **15.7032** | — | — |
+
+### 37.2 The verdict: READ CONTENT IS OOD
+
+The literature's prediction was: if freezing the gate drops CE to <= 15.33 (the no-index baseline), the gate is the whole problem. **It does not.** Freezing at the 1K-learned constant makes it WORSE (15.77 vs 15.53 trained), and closing the gate entirely gives 15.70 — also worse than the trained gate's 15.53.
+
+**Every gate condition (trained 15.53, frozen 15.77, open 15.83, closed 15.70) sits above the no-copy baseline 15.47.** The index retrieval at 4K is adding noise in ALL gate configurations — the problem is not how much the model trusts the index, it is **what the index returns at 4K**.
+
+**The recipe's step 1 (the main fix) is confirmed as the required path**: a persistent cross-stream index with training retrieval events at log-uniform[64, 8192] distances, so the READ (not just the gate) is exercised at far distances. The index's snapshot content at 4K is out-of-distribution because the model never trained on retrieving from that far back.
+
+### 37.3 The base CE comparison matters
+
+The trained gate (15.5316) is the BEST of all four gate conditions — the model's learned gate is already doing the best it can with an OOD read. The distance-conditioned gate is not noise; it is correctly suppressing a bad retrieval. The fix is to make the retrieval good, not to change how the gate handles it.
