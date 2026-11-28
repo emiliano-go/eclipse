@@ -1747,3 +1747,39 @@ base 0.5123 — the gate improves val CE even cold). Causality 0.0.
 
 One checkpoint now carries: base + gates + copy gate + all organs.
 Strict load verified; round-trip battery path verified.
+
+## 52. Window vs content-addressed: the category question (research 28/11)
+
+The one-sentence line: "A recency window forgets as a function of position;
+a content-addressed store forgets as a function of capacity and key match.
+The two failure modes are orthogonal, so no increase in window size
+converts one into the other."
+
+Mistral-class window failures, one by one:
+- Beyond-window collapse: StreamingLLM 2309.17453 — sinks rescue STABILITY,
+  not recall. LOOM's sinks do the same job; recall comes from elsewhere.
+- Middle-position degradation: Lost in the Middle 2307.03172 — the index is
+  position-blind; far-copy-at-4K through the index (16.35 -> 2.79) is the
+  discriminating experiment no window model reproduces at any W.
+- Claimed vs effective context: RULER 2404.06654 — our honest ~260K-position
+  index-capacity accounting is the right reporting style.
+- Dense-write interference: Raven 2607.25357 — delta-rule state is the
+  dense channel (known O(d) ceiling, 2102.11174 lineage); the index is the
+  sparse channel. GDN 2412.06464 itself concedes hybrids beat single
+  channels.
+
+Strongest counterargument (kNN-LM's own design, 1911.00172): exact-match keys
+are brittle — natural queries rarely repeat verbatim, and latest-wins
+eviction makes collisions actively wrong. Partially fatal only if the index
+is the SOLE channel; LOOM's delta state (fuzzy/superposed) + bank (gist) +
+window (fresh) are the designed answer. Repeat After Me 2402.01032 warns:
+verbatim-repeat evals overstate hash-index models.
+
+Verdict: three-way hybrid of the recognized categories (window / compressed
+parametric state / nonparametric store), with the index channel
+qualitatively new relative to any window — it inverts the addressing
+function from position to content. Read Raven 2607.25357's related work
+before claiming novelty; cite 2608.28444 as the pro-window counterpoint.
+
+Citation corrections: RULER = 2404.06654 (not ...46); fast-weight
+programmers = 2102.11174.
