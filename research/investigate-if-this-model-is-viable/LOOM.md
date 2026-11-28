@@ -1628,3 +1628,11 @@ Consistent with Block Recursive 2610.24998 (share contiguous blocks, not the
 whole stack). Sharing is not free, but 3x fewer unique weights costs only
 ~0.11 nats — and in the data-limited regime (sec 46.5) even that is suspect.
 Untried next: 4-unique arm; PEER-style fine-grained expert pool (C2).
+
+### 47.1 The clean run (fixed code, --out loom8_v6_clean.pt)
+
+val 0.5123 / BPB 0.7389 (empty-index 0.7619; index adds 0.023). Far-copy:
+aligned 16.61 vs no_copy 16.35 at 4K; close 17.36 vs 16.95 — retrieval now
+measurably HURTS copying. The readout gate is confirmed as the single
+blocker: storage works (57/57 query keys hit), readout refuses to decode.
+Readout-gate agent dispatched (diagnose -> literature -> fix A/B).
