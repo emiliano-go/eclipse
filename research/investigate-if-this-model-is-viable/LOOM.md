@@ -813,3 +813,55 @@ The delta levels and MoE could not reach CE-neutrality even in the short alignme
 The bank's +0.82 CE improvement on the span is general quality, not retrieval (all four variants identical). The index arm's NEGATIVE far-delta means the per-position trailing query fires on the phrase span but the learned gate adds noise rather than signal — the curriculum trains at ≤1024 distances, the eval is at 4096.
 
 **Implication for the architecture**: the bank needs the graft procedure (v5), not the joint-from-scratch procedure; the index needs the crossbatch negatives curriculum (§22.3) and training at held-out distances. The v5 smoke's +0.06 CE improvement shows the path.
+
+## 28. Brain-inspired memory: the three published principles, deepened
+
+### 28.1 Write-time gating beats read-time filtering — the structural advantage
+
+Zahn & Chana (2603.15994): **write-time gating achieves 100% accuracy where read-time filtering collapses to 0% at 8:1 distractor ratios**. The brain gates encoding at write time (salience-based); RAG stores everything and filters at read time; parametric models compress everything. Neither mirrors biology.
+
+Their measured result: write gating at 100% vs Self-RAG's 0% under distractor pressure, at one-ninth the query-time cost. The gating advantage scales inversely with parametric memory support: +65pp for procedural data the model has never seen.
+
+**LOOM implication**: our bank writes on a fixed cadence (every tile). This is the RAG failure mode — indiscriminate storage, noise accumulation. The fix is a **write gate** at tile close: score the tile's summary against the bank's existing entries; store only if novel.
+
+### 28.2 Bayesian surprise as the write signal — the energy-scarcity gate
+
+Gorlo, Wise, Speranzon & Carlone (2606.03787): **Bayesian surprise gates memory formation** in a semantically rich latent space (V-JEPA-2). Their gated episodic memory improves robot QA by **>=12%** over state-of-the-art on temporal, spatial, and binary questions, surpassing supervised methods with an unsupervised causal approach.
+
+Mouchon (2606.31495): the same principle generalized — **a prediction-error signal computed by a small predictor over a frozen encoder's latent space serves as both a gate on plasticity and a substrate for metacognition**. The surprise signal does double duty: it decides what to store AND provides a self-assessment of what the model doesn't know.
+
+**LOOM implication**: at each tile close, the model's own prediction error on that tile's bytes IS the surprise signal — we already compute it (the cross-entropy loss on the tile). A tile with high loss = high surprise = worth storing. A tile with low loss = the model's weights already predict it = don't spend memory on it. This is the **energy-scarcity principle implemented as information-theoretic gating**: memory writes cost RAM and attention interference; spend them only on bytes that carry information the weights don't already encode.
+
+### 28.3 SAGE: three-way routing (ADD / NOOP / MERGE)
+
+Wang, Brahma & Henao (2605.30711): SAGE scores candidate facts with a **von Mises-Fisher density estimator** over memory embeddings and routes with an adaptive threshold that tracks the store's geometry:
+- Clearly novel → **ADD** (write to memory)
+- Clearly redundant → **NOOP** (skip, saving cost)
+- Uncertain → **MERGE** (send to an LLM for fusion)
+
+Measured: best token-F1 on LoCoMo against Mem0 across seven backbones; on GPT-4o-mini, **3.4x reduction in add-phase cost, 2.5x in latency** with minimal quality gap.
+
+**LOOM implication**: our bank has no routing — every tile's summary is written. SAGE's three-way gate is the design: at tile close, compare the summary against the bank's recent entries. Novel content → write. Redundant (the same topic/style continues) → skip. Similar-but-different → merge (a weighted update that sharpens the existing entry).
+
+### 28.4 The unified brain-inspired memory triage for LOOM
+
+| principle | brain mechanism | paper | LOOM implementation (single line each) |
+|---|---|---|---|
+| **write-time gating** | salience-based encoding gate | 2603.15994 (100% vs 0%) | a per-tile sigmoid gate: `store = ce(tile) > threshold` |
+| **surprise as the signal** | Bayesian surprise, prediction error | 2606.03787 (>=12%), 2606.31495 | the model's own CE on the tile's bytes — already computed, currently discarded |
+| **three-way routing** | hippocampal pattern completion vs separation | 2605.30711 (3.4x cost cut) | cosine to the bank's most-recent entries: novel=ADD, same=NOOP, close=MERGE |
+| **sparse pattern separation** | dentate gyrus decorrelation | 2509.01987 (CLS theory) | top-k the delta-rule key before writing, reducing interference at O(d) |
+| **tool offloading** | writing, environment, culture | (the user's insight) | the RollingIndex IS a tool — deterministic, no learning; SHAs and file contents never enter the learned bank |
+| **energy scarcity** | metabolic budget, synaptic downscaling | 2603.14517 (SleepGate 99.5%) | the total write budget is bounded; the gate decides how to spend it |
+
+### 28.5 What this changes about the architecture
+
+The current LOOM writes every tile to the bank at a fixed cadence. The brain-inspired revision writes only what surprises: **the model's own prediction error is the write signal**. This means:
+- Predictable text (boilerplate, repeated structures) costs ZERO memory
+- Surprising content (names, first occurrences, novel facts) gets stored
+- The memory's energy budget (RAM) is spent proportionally to information content, not byte count
+- The same signal (prediction error) serves as metacognition — the model knows what it doesn't know
+
+The sparse-keys change (top-k projection before the delta write) addresses the O(d) capacity wall independently: sparse patterns decorrelate, extending capacity toward the biological regime.
+
+**Both changes are one-line modifications to the slow path**: (1) a surprise gate on the bank write, (2) a sparse projection on the delta key. Neither has been measured in a byte-level LM. The v5 graft procedure provides the correct training protocol for both.
