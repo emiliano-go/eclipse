@@ -1096,3 +1096,33 @@ The grafted model (all five organs, val 0.5607) was retrained with planted repea
 2. **The organs still have not earned their place on far-copy retrieval at held-out distances.** The far-delta is -0.065 (slightly negative — the index fires at 4K but adds noise, not signal). The training curriculum plants repeats at 384-960 bytes; the eval is at 4032 bytes — a 4x distance gap. The model learned to use the index at training distances but not at eval distances.
 
 **The honest conclusion**: the organs are free (CUDA kernel proves it), the curriculum helps general quality (-0.042 val CE), and the far-copy retrieval needs either (a) longer training streams (4096+ bytes to match the eval distance) or (b) evaluation at training-distance ranges. The distance gap is the specific, nameable obstacle.
+
+## 34. LMTraining's speed lessons and the remaining bottlenecks
+
+### 34.1 The profiler's verdict on our base forward (109.7 ms/step, batch 8, T=1024)
+
+| operation | CUDA ms | % of total | fix available |
+|---|---|---|---|
+| aten::mm (matmuls: qkv, out, mlp) | 45.3 | 27.8% | fused QKV+RoPE+QK-norm kernel (LMTraining measured 1.26-1.36x) |
+| scaled_dot_product_attention | 24.9 | 15.3% | already efficient; window=128 caps it |
+| aten::mul (elementwise) | 27.0 | 16.6% | **fusion targets**: RMSNorm, RoPE cos/sin, gate sigmoid — each launches separately |
+| aten::cat (window KV concat) | 21.8 | 13.3% | **ring-buffer KV cache** (LMTraining: "the cache is 48% of peak memory"; preallocate, write in place) |
+| aten::mean (z computation) | 8.8 | 5.4% | fuse into the tile's final block |
+| sgemm (various) | 9.4+9.2 | 11.4% | bf16 tensor cores instead of fp32 SIMT kernels |
+
+**The dominant costs are the 3,205 matmul launches and 12,170 elementwise ops** — all dispatch-bound, not FLOP-bound. LMTraining's finding: "~750 kernel launches per token, each doing almost nothing. At batch 1 the GPU is not under-used, it is unusable."
+
+### 34.2 The available speedups, ranked by measured evidence
+
+| technique | LMTraining's measurement | our expected gain |
+|---|---|---|
+| **batch across streams** (they went 2.38 → 77.9 narrations/s at batch 64 vs 1 = 33x) | batch 64 = optimum; batch 128 regresses | we already batch at 8; going to 32-64 = 4-8x throughput |
+| **fused QKV+RoPE+QK-norm** | 1.26-1.36x on fwd+bwd | one kernel instead of ~6 |
+| **ring-buffer KV cache** (no cat) | 1.3x (their number); removes 21.8 ms of our cat | 13% of forward |
+| **bf16 tensor-core matmuls** | fp32 SIMT sgemm → bf16 tensor cores | 2-4x on the matmul half |
+| **length-sorted batched inference** | "one long narration sets width for the whole batch" | free throughput at mixed lengths |
+| **the 5-tap depthwise conv as one pass** | 8x off the bandwidth roofline; single-pass = 4-6x | n/a (we don't use depthwise conv) |
+
+### 34.3 The inference path (decode.py's bottleneck)
+
+LMTraining's measured answer for generation: at batch 1 the KV cache buys 1.3x (prefix recompute is not the bottleneck; dispatch is), and **batching across prompts** buys 33x. Our decode.py has no batching; the production serving path needs batched generation with length bucketing.
