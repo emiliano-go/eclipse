@@ -434,3 +434,37 @@ LOOM trains on BYTES. **20B byte-tokens ≈ 4–5B conventional BPE tokens** (~4
 | learned memory promotion (cadence as compute schedule; a learned gate selects what persists) | this is the write-gating arm already implicit in P4; formalized as: `write if promotion(z) > tau`, cadence untouched — a single sigmoid per tile |
 | content-addressable global retrieval (a learned index over the bank, bounded cost) | the same target as the §14.1 top-k fix; the DeepSeek lightning indexer (KL-distilled, dense warm-up) is the named mechanism to port |
 | adaptive clock frequency (predictable -> fewer updates, surprising -> more) | this is the ORIGINAL entropy patch clock, which v2's tile quantization traded away for speed — the reviewer independently proposes restoring it. It becomes the patch-clock arm after the fixed-clock baseline (this grid) is established, exactly as the reviewer orders it |
+
+## 16. Concern implementations — all five, tested, and what the capacity suite found
+
+### 16.1 Implementations (loom/slow2.py, index2.py, exact2.py, capacity.py + the decode flush)
+
+| concern | implementation | test |
+|---|---|---|
+| C1 | **BucketedBank**: coarse score against bucket means (one matmul, N/64 rows) then attend top-4 buckets — (N/G + B·G)·d vs N·d, **32x cheaper at 1M**; search cost recorded per query; top_buckets=N reproduces dense exactly | selection correctness, cost bound, dense-equivalence: PASS |
+| C2 | partial-tile `flush()` (committed earlier) + the boundary suite at lengths 1/63/64/65/127, repeated flushes (idempotent), flush→decode | all PASS |
+| C3 | **capacity.py**: the five measurements — Frobenius, spectral, saturation, retrieval accuracy (retrievable, not written), interference | run results below |
+| C4 | **RollingIndex**: one snapshot per tile filed under EVERY 8-gram (57 keys), shift-invariant, per-key recency cap 4, 1424 B/tile → 22.2 MB/1M (published arithmetic) | shifted-boundary, multi-occurrence recency, per-key cap: PASS |
+| C5 | **BoundedSlowPath**: b_floor coupling makes b+w ≤ 1 structural → closed-form bound |M| ≤ σ_w/(1−σ_w); instrumentation logs norms/saturation per tile | 5000 writes: fro 0.76 within derived bound 2.3: PASS |
+
+### 16.2 The capacity suite's finding — the most important negative result of the build
+
+Retrieval accuracy vs stored associations (d=128, random keys, cadence hierarchy, scalar gates):
+
+| n stored | accuracy | mean rel. err |
+|---|---|---|
+| 32 | **0.844** | 0.32 |
+| 64 | 0.469 | 0.50 |
+| 128 | 0.297 | 0.71 |
+| 256 | 0.164 | 0.92 |
+| 512 | 0.092 | 1.07 |
+| 1024 | 0.046 | 1.20 |
+| 2048 | 0.023 | 1.28 |
+
+- **A d×d delta-rule holds O(d), not O(d²) retrievable associations** — ~55 at >50% accuracy for d=128. 256 unrelated distractors take accuracy to **zero**. Key similarity (rank-8 keys) halves it again; any competing association takes it to zero.
+- **Gates fix norms, not capacity** (review 3's C5 prediction, confirmed): scalar-gate Frobenius grows 73→88; GDN-2 holds ~4.8; bounded holds ~1.6 — but retrieval accuracy at load is ~0 under ALL three.
+- **Hierarchy vs flat: 4.7x** (16.4% vs 3.5% at n=256) — the levels spread interference, exactly as Qwen's ablation predicted, but the asymptote is unchanged (consistent with 2605.16640: hierarchy raises the constant, not the order).
+
+### 16.3 The design correction this forces
+
+**The delta-rule levels are a working set, not an archive.** At d=128 they hold ~50-100 retrievable associations; at the 1B config (d_s=2048) the O(d) law gives ~1-2k per level — still tiny against 16k tiles at 1M. Long-range retrieval therefore lives in the **bank (read by the exact layers) and the verbatim index**; the levels serve recency, adaptation, and timescale separation. Section 2.3's "capacity-matched" claim is corrected accordingly: levels are matched to their role as timescale-separated working memories; the archival claim moves to bank+index. This is the reviewer's methodological point proved in practice: measuring retrievable memories changed the architecture's story.
