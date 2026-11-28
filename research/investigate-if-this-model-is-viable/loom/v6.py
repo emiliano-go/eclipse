@@ -1,0 +1,190 @@
+"""LOOM v6 — persistent cross-stream index + predictive-coding loss + sleep.
+
+Three changes over v5, each from a measured diagnosis:
+
+1. PERSISTENT CROSS-STREAM INDEX (the far-retrieval fix, from the gate
+   diagnostic: the READ content is OOD at 4K because training never
+   retrieved from that far back). The index table persists across training
+   steps; retrieval events are synthesized at log-uniform[64, 8192]
+   distances with >=30% beyond 2048 (Memorizing Transformers 2203.08913's
+   recipe: distance-blind reads exercised at far distances).
+
+2. PREDICTIVE-CODING LOSS (from the neuroscience research: 2604.03263
+   improves delayed-recall 14.396 -> 12.031 with a k-step-ahead prediction
+   head). The bank's readout gets graded on predicting k tiles ahead,
+   forcing it to carry information forward.
+
+3. SLEEP LOOP (from Sleep-time Compute 2605.26099: N offline recurrent
+   passes converting bank content into delta-rule fast weights, then the
+   bank is compressed). The delta-rule levels ARE the persistent fast
+   weights; the sleep pass replays bank entries into them.
+"""
+import math
+import sys
+
+import numpy as np
+import torch
+import torch.nn as nn
+
+sys.path.insert(0, "/home/eclipse/Documents/GitHub/eclipse/src")
+sys.path.insert(0, "/home/eclipse/Documents/GitHub/research/investigate-if-this-model-is-viable/loom")
+from v5 import Loom5  # noqa: E402
+
+
+class PersistentIndex:
+    """Cross-stream index: the table persists across training steps.
+
+    Snapshots survive stream boundaries; a training stream's reads hit
+    content stored in earlier streams (the far-retrieval regime).
+    """
+
+    def __init__(self, table_bits=18, d=128, device="cuda"):
+        self.size = 1 << table_bits
+        self.d = d
+        self.device = device
+        self.table = torch.zeros(self.size, d, device=device)
+        self.seen = torch.zeros(self.size, 1, device=device)
+        self.tick = 0
+
+    def store(self, keys, snapshots):
+        """keys: (n,) int64; snapshots: (n, d) — scatter into the table."""
+        idx = keys % self.size
+        self.table[idx] = snapshots.detach()
+        self.seen[idx] = 1.0
+        self.tick += 1
+
+    def retrieve(self, keys):
+        """keys: (n,) -> (values (n,d), seen (n,1))."""
+        idx = keys % self.size
+        return self.table[idx], self.seen[idx]
+
+
+def sample_far_distances(rng, n, d_min=64, d_max=8192, far_min=2048, far_frac=0.35):
+    """A mix that GUARANTEES far_frac of distances land above far_min: the
+    far fraction is drawn log-uniform from [far_min, d_max]; the rest from
+    [d_min, far_min). This makes >= 30% beyond 2048 structural, not
+    an accident of the log-uniform's tails."""
+    n_far = max(1, int(n * far_frac))
+    n_near = n - n_far
+    far = np.exp(rng.uniform(math.log(far_min), math.log(d_max), n_far))
+    near = np.exp(rng.uniform(math.log(d_min), math.log(far_min), n_near)) if n_near else np.array([])
+    all_d = np.concatenate([far, near])
+    rng.shuffle(all_d)
+    return all_d.astype(int)
+
+
+class Loom6(Loom5):
+    """v5 + persistent index + predictive-coding loss + sleep."""
+
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self.k_ahead = 4
+        self.pc_head = nn.Linear(self.d, self.d, bias=False)
+
+    def pack_keys(self, ids):
+        """(B,T) -> (B,T) int64: trailing 8-gram base-256."""
+        B, T = ids.shape
+        keys = torch.zeros(B, T, dtype=torch.int64, device=ids.device)
+        for k in range(8):
+            shifted = torch.zeros_like(ids)
+            shifted[:, k:] = ids[:, :T - k] if k > 0 else ids
+            keys = keys * 256 + shifted
+        return keys
+
+    def forward(self, ids, ids_cpu=None, ent=None, persistent_index=None):
+        B, T = ids.shape
+        dev = ids.device
+        read_vec = torch.zeros(B, self.d, device=dev)
+        mems = self.slow.fresh_mems(B, dev, self.emb.weight.dtype) if self.slow else None
+        keys = self.pack_keys(ids) if (self.use_index and persistent_index is not None) else None
+
+        g = ({n: self.gates.value(n) for n in self.gates.names}
+             if hasattr(self, "gates") else {})
+        zero = torch.tensor(0.0, device=dev)
+        bank = None
+        bank_reads = []
+        wbufs = [(None, None)] * len(self.blocks)
+        outs = []
+        tiles = [(a, min(a + self.tile, T)) for a in range(0, T, self.tile)]
+        for ti, (t0, t1) in enumerate(tiles):
+            x = self.emb(ids[:, t0:t1])
+            if self.slow is not None:
+                x = x + read_vec[:, None, :]
+            if self.use_index and persistent_index is not None:
+                h = keys[:, t0:t1].reshape(-1)
+                raw, seen = persistent_index.retrieve(h)
+                raw = raw.view(B, t1 - t0, self.d)
+                seen = seen.view(B, t1 - t0, 1)
+                gate = torch.sigmoid(self.idx_gate(raw))
+                g_idx = g.get("index", torch.tensor(1.0, device=dev))
+                idx_add = g_idx * torch.tanh(self.idx_proj(raw)) * gate * seen
+                x = x + idx_add
+            pos = torch.arange(t0, t1, device=dev)
+            hs = []
+            newkv = []
+            for li, blk in enumerate(self.blocks):
+                x, k, v = blk(x, pos, wbufs[li][0], wbufs[li][1],
+                              bank=bank, pool=self.pool, layer=li,
+                              g_bank=g.get("bank", zero), g_moe=g.get("moe", zero))
+                hs.append(x)
+                newkv.append((k, v))
+            for li, (k, v) in enumerate(newkv):
+                wk_buf, wv_buf = wbufs[li]
+                wk = torch.cat([wk_buf, k], dim=2) if wk_buf is not None else k
+                wv = torch.cat([wv_buf, v], dim=2) if wv_buf is not None else v
+                if wk.shape[2] > 128:
+                    wk, wv = wk[:, :, -128:], wv[:, :, -128:]
+                wbufs[li] = (wk, wv)
+            outs.append(x)
+            need_z = (self.slow is not None or self.pool is not None
+                      or self.zp_w is not None or self.use_index)
+            if need_z:
+                if self.zp_w is not None:
+                    w = torch.softmax(self.zp_w, dim=0)
+                    z = sum(w[l] * hs[l].mean(dim=1) for l in range(len(self.blocks)))
+                else:
+                    z = x.mean(dim=1)
+                z = torch.tanh(z)
+            else:
+                z = None
+            if z is not None:
+                bank = z[:, None, :] if bank is None else torch.cat(
+                    [bank, z[:, None, :]], dim=1)
+                bank_reads.append(z)
+            if self.slow is not None:
+                read_vec = self.slow.step(z, mems, ti)
+            if self.use_index and persistent_index is not None and z is not None and t1 - t0 >= 8:
+                nk = t1 - t0 - 7
+                wk = keys[:, t0 + 7:t1]
+                zs = z.detach().unsqueeze(1).expand(B, nk, self.d).reshape(-1, self.d)
+                persistent_index.store(wk.reshape(-1), zs)
+
+        h = torch.cat(outs, dim=1)
+        logits = torch.nn.functional.linear(self.norm(h), self.emb.weight)
+        return logits, bank_reads
+
+    def predictive_coding_loss(self, bank_reads):
+        """k-step-ahead: from the bank read at tile t, predict the summary at
+        tile t+k. Forces the bank readout to carry information forward."""
+        if len(bank_reads) < self.k_ahead + 1:
+            return torch.tensor(0.0, device=self.emb.weight.device)
+        loss, count = 0.0, 0
+        for t in range(len(bank_reads) - self.k_ahead):
+            pred = self.pc_head(bank_reads[t])
+            target = bank_reads[t + self.k_ahead].detach()
+            loss = loss + torch.nn.functional.mse_loss(pred, target)
+            count += 1
+        return loss / max(1, count)
+
+    def sleep_pass(self, bank_entries, mems, n_replay=32):
+        """Offline consolidation: replay bank entries (newest-first) into the
+        delta-rule state. The levels ARE the persistent fast weights."""
+        if self.slow is None or not bank_entries or not mems:
+            return {"replayed": 0}
+        device = mems[0].device
+        replayed = 0
+        for i, entry in enumerate(reversed(bank_entries[-n_replay:])):
+            z = entry.to(device)
+            _ = self.slow.step(z, mems, replayed)
+            replayed += 1
+        return {"replayed": replayed, "levels": len(mems)}
