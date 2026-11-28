@@ -1680,3 +1680,37 @@ trains recall (2611.32969).
 
 Citation corrections: MQAR = Zoology 2312.04927 + Based 2402.18668
 (2404.08401 is a CV paper); ByT5 = 2105.13626.
+
+## 49. In-window copy: curriculum fails honestly; streaming ByteIndex is the cure
+
+### 49.1 Diagnosis
+
+No induction head exists. L6H0 puts 0.90-0.95 mass on the 16-byte source
+block at query rows — but the SAME mass on a control block with different
+content. Attention is positional/recency-driven, content-blind (<2pp
+repeat-vs-control at every head/layer). Architecture NOT blocked; the
+matching circuit was never learned.
+
+### 49.2 Three-arm curriculum verdict: FAILURE, with the floor control
+
+| arm | adjacent d=16 | floor | TRUE lift | val CE |
+|---|---|---|---|---|
+| clean | 17.83 | 17.64 | 1.21 | 0.5304 |
+| 500 st / 35% | 9.06 | 9.49 | 1.49 | 0.5098 |
+| 1000 st / 50% | 6.26 | 7.57 | 1.13 | 0.5022 |
+| 800 st / 50% / x10 upwt | 6.03 | 6.13 | ~0 | 0.5352 |
+
+The 18->6 headline is ~90% recalibration (the floor falls monotonically
+alongside); no dose-response; no induction head formed in any arm; plain CE
+satisfices (spread mass over random bytes beats building the circuit).
+Consistent with 2409.09281 (copy lags, then saturates abruptly — beyond this
+budget) and 2512.18634 (positional-shortcut regime). Citations: induction
+heads = 2209.11895; Zoology 2312.04927; Based 2402.18668; H3 2212.14052.
+
+### 49.3 The cure (next): position-granular ByteIndex
+
+Store each 8-gram key per-BYTE as it completes (streaming, delay <=8B)
+instead of at tile end, so within-tile repeats hit the proven CopyGate
+output mixing (12.5K params, far-copy 3.33). Fallback: from-scratch training
+with near-repeat curriculum from step 0, or an explicit induction head at
+one exact-attention layer.
