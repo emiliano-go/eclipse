@@ -584,3 +584,23 @@ which answers the headline question — whether bank and index genuinely complem
 ### 19.4 The delta levels must earn their place
 
 Adopted: the levels currently demonstrate nothing in model measurements. They get a working-memory-specific test battery (recent-association retention, competing facts, temporal updates, short-horizon dependencies, information too minor for an index entry) — or they are removed. No component survives on theoretical appeal.
+
+## 20. Review 7 — three-level verification, and three bugs its method caught
+
+The reviewer's distinction — lookup success vs retrieval success vs prediction success — was applied immediately and caught three real defects that equal-CE smoke tests had masked:
+
+| bug | mechanism | fix | verified |
+|---|---|---|---|
+| keys hashed by identity | v4 keys were tuples of TENSORS (hash by id) → the index never fired at all; "shifted = aligned" was vacuous | value-hashed int keys | hits now recorded |
+| z-gate starved the store | with levels=0 and no MoE/zp, z was never computed → pure-index arms stored NOTHING (the grid's idx_only arm was silently vacuous; its 0.0 far-delta says nothing about the index) | z computed whenever the index needs to store | stores fire in pure-index configs |
+| tile-anchored query | the store was shift-invariant but the query read only the tile's first 8 bytes — a 1-byte-shifted phrase's matching grams sat mid-tile and were never asked | query EVERY 8-gram of the incoming tile (57 lookups, most-recent hit), causal because stores happen at close | **169 hits incl. the 1-byte-shifted repeat** |
+
+**Correction to the grid:** the idx_only arm measured a non-storing index — recorded as uninformative, not as a negative result for the mechanism. m4gi stored (levels=4) and remains valid as the curriculum-untrained datum.
+
+### 20.1 Controls adopted for the five-arm run
+
+- **Identical training examples across all arms**: same seed drives the same rng stream — same docs, same planted repeats; the model consumes no randomness. Only the architecture differs.
+- **Held-out axes, declared in advance**: training distances [384, 960); the eval distance is ~4,032 — every eval distance is outside the training band. Occurrences: train ≤ 2, eval 3. Offsets 0-63 all appear in training; the shifted-1 test is therefore an in-distribution offset at a held-out distance.
+- **Full vs bank+idxr** differ in exactly: levels, GDN-2 gates, MoE pool, zp — any extra gain attributes to those.
+- **Pre-declared outcomes** (all informative, none a failure): A negative interaction on some tasks = synergy; ~zero = independent specialization (still a strong result); positive = redundancy → simplify.
+- Bootstrap CIs over multiple eval streams and the index-off counterfactual run on the winning arms after the single-seed pass; lookup-level metrics are now permanently instrumented.

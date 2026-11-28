@@ -41,8 +41,16 @@ class Loom4(Loom2):
             if self.use_index and ids_cpu is not None and t1 - t0 >= 8:
                 idx_add = torch.zeros_like(x)
                 for b in range(B):
-                    key = tuple(ids_cpu[b, t0:t0 + 8])       # shift-invariant query
-                    hit = ridx[b].lookup(key)
+                    # query EVERY 8-gram of the incoming tile (57 lookups,
+                    # most recent hit wins): catches repeats at ANY byte
+                    # alignment, not just those starting at a tile boundary.
+                    # Causal: the tile's own grams are stored only at close.
+                    gram_bytes = ids_cpu[b, t0:t1].tolist()
+                    hit = None
+                    for i in range(0, len(gram_bytes) - 7):
+                        h = ridx[b].lookup(tuple(gram_bytes[i:i + 8]))
+                        if h is not None:
+                            hit = h
                     if hit is not None:
                         gate = torch.sigmoid(self.idx_gate(hit)).mean()
                         idx_add[b] = (torch.tanh(self.idx_proj(hit)) * gate)[None, :]
@@ -63,12 +71,15 @@ class Loom4(Loom2):
                     wk, wv = wk[:, :, -128:], wv[:, :, -128:]
                 wbufs[li] = (wk, wv)
             outs.append(x)
-            if self.slow is not None or self.pool is not None or self.zp_w is not None:
+            need_z = (self.slow is not None or self.pool is not None
+                      or self.zp_w is not None or self.use_index)
+            if need_z:
                 if self.zp_w is not None:
                     w = torch.softmax(self.zp_w, dim=0)
                     z = sum(w[l] * hs[l].mean(dim=1) for l in range(len(self.blocks)))
                 else:
                     z = x.mean(dim=1)
+                # always bounded before any store (the NaN lesson)
                 z = torch.tanh(z)
             else:
                 z = None
@@ -78,6 +89,6 @@ class Loom4(Loom2):
                 read_vec = self.slow.step(z, mems, ti)
             if self.use_index and ids_cpu is not None and z is not None and t1 - t0 >= 8:
                 for b in range(B):
-                    ridx[b].add_tile(tuple(ids_cpu[b, t0:t1]), z[b].detach())
+                    ridx[b].add_tile(tuple(ids_cpu[b, t0:t1].tolist()), z[b].detach())
         h = torch.cat(outs, dim=1)
         return torch.nn.functional.linear(self.norm(h), self.emb.weight)
