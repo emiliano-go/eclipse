@@ -1362,3 +1362,39 @@ COMPOUNDING:
 ```
 
 The self-evaluation signal is already in our architecture: the **predictive-coding loss** (2604.03263) measures how well the bank carries information forward. If the PC loss decreases after a sleep cycle, the self-edit helped. If it increases, revert.
+
+## 43. The self-improvement loop: BPB-verified cross-domain dream accumulation
+
+The agent's design: **two different signals, kept separate.** The predictive-coding surprise selects what to rehearse; held-out BPB on REAL bytes decides whether to keep it.
+
+### The loop (one sleep cycle = one iteration)
+
+```
+W (wake): stream, surprise-gated bank writes, index writes.
+           Keep the pre-sleep checkpoint.
+N1 (NREM): consolidate high-surprise patches + full-history real data.
+           GUARD A: held-out BPB must not rise. Rise -> rollback.
+N2 (REM): cross-domain dreams (maximally distant patches concatenated,
+           temperature-sampled, realized-first graded). CE on kept dreams.
+           GUARD B: held-out BPB must improve. No improvement -> discard.
+N3 (commit): APPEND kept dreams to the persistent corpus (never replace).
+           GUARD C: stop at the U-curve minimum. One flat round = stop.
+           Only if consecutive improvement AND data >= 60 B/param:
+           unlock capacity, distil upward.
+```
+
+### The evidence chain
+- Sleep ablation: dreaming is 77% of the gain (48.1 full vs 35.7 without)
+- Cross-domain transfer: +14.5pp on GSM8K from cross-domain dreams (2607.16256); within-domain creates no value
+- Append-only: provable finite upper bound on test error (2404.01413); replacing collapses
+- The U-curve stop: test risk is U-shaped, iterated stopping criterion is consistent (2602.14029)
+- Realized-first grading: the step is load-bearing (2607.19749: 3/3 chains retained vs 0/3 without grading)
+- Full-history replay: recent-window-only is WORSE than no replay (2606.31495)
+- Smallest-scale proof: SleepGate at 793K params achieves 99.5% at interference depth 5
+
+### Do NOT build
+- Self-graders (2603.03000: capacity-limited, too weak at 3-50M)
+- Learned replay selectors (2610.12602: no advantage at small scale)
+- RL (needs a policy that can sample correct answers; not at 3-50M byte-level)
+- MoE expert mixing (needs >100M params; ablation shows only 48.9 to 48.0)
+- Recent-window replay (2606.31495: worse than no replay)
