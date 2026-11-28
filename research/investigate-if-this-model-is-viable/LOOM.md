@@ -248,3 +248,34 @@ The Flash line exists for exactly our workload — input-heavy agent streams at 
 DeepSeek's own numbers give the target: **890 B/token, growing linearly at 1M = ~890 MB of KV.** LOOM's persistent state is **constant** — window KV + 4 matrices + the index — roughly a megabyte at the current config, **amortizing to ~0 B/token as context grows.** Every frontier model pays per token for context; the design bet is that an episodic memory hierarchy can hold recall where they hold a compressed attention cache — at a cost that stops growing. That bet is still unmeasured at scale, and it is now the *entire* claim, stated with the collisions visible.
 
 **One honest correction to section 9:** the RAM tier's headline organ must be described as episodic (context-indexed) memory, never as "hash tables attached to a model" — Engram owns that phrasing and that mechanism.
+
+## 12. Frontier verdicts on "zero global attention" (agent-researched, IDs verified)
+
+### 12.1 Kimi line (MoBA 2502.13189; Kimi Linear 2510.26692; K2 2507.20534; K2.5 2602.02276; K3 2607.24653; GDN-2 2605.22791)
+
+**VERDICT: CONTRADICTS zero-global. NEUTRAL on the hierarchy (untested by anyone).**
+
+- The ratio ablation (Kimi Linear, matched FLOPs): 3:1 val 5.65 | 1:1 5.66 | 7:1 5.70 | **15:1 5.82 (second-worst)** | 0:1 pure-full 5.77 — an inverted U with the optimum at 25% global; **no 1:0 row exists**, and the nearest zero-global point regresses +3.0%.
+- K3 (2.8T, 1M native) still pays 3 KDA + 1 Gated MLA per block **plus a forced trailing global layer** — a deliberate act, not inertia.
+- Flat delta-rule recall collapses by measurement: S-NIAH-2 100 → **30.6** between 1K and 8K (1.3B); **GDN-2's channel-wise erase/write lifts 8K S-NIAH-1 from 70.6 → 97.8** at matched state size.
+- What cuts our way: the ratio axis is *layers*, not *state capacity* — no paper ablates a multi-level memory; our 128-byte exact window plays the local-exactness role their conv+global partly plays; and in a byte model the KV tax per unit text is ~16x worse, so the pressure toward zero is stronger in our regime. But that is an argument about our regime, not evidence from theirs.
+
+### 12.2 DeepSeek line (V2 2405.04434; V3 2412.19437; NSA 2502.11089; V3.2/DSA 2512.02556; V4 2606.19348)
+
+**VERDICT: CONTRADICTS zero-global (indirect evidence).**
+
+- V4 at 1M buys 27% FLOPs / 10% KV and **still keeps a global read** — HCA attends ALL compressed entries densely, and DSA's indexer still scores the whole prefix (O(L^2) indexer). The frontier system that actually holds 1M chose to keep global access and pay for it.
+- V2 Table 8: removing per-query KV resolution costs **-7.3 MMLU**; NSA: even *oracle* top-k selection at fixed budget (Exact-Top 0.423) **loses to full attention** (0.437).
+- No linear/delta/fast-weight concept appears anywhere in V2/V3/NSA/V3.2/V4 — absence of a design, not a refutation.
+- V4 has zero ablations; 1M sparse-vs-dense is unmeasured, not demonstrated.
+- **Port list (ranked, from their mechanisms):** (1) learned query-side slot selection — the lightning indexer, FP4/FP8, KL-distilled with a dense warm-up phase; (2) keep a 128-TOKEN exact window — **our 128-byte window is ~4x smaller than V4's local span, a risk flag**; (3) learnable compression weights + positional bias instead of fixed pooling; (4) per-head attention-sink logits; (5) partial RoPE on slots + inverse-RoPE on readout.
+
+### 12.3 Design implications adopted before the curve results land
+
+| finding | action in LOOM |
+|---|---|
+| flat delta-rule recall collapses 1K→8K; **channel-wise erase/write fixes it (70.6→97.8)** | upgrade the memory organ to GDN-2 gates (channel-wise b_t erase, w_t write) — next implementation step |
+| no 1:0 row exists anywhere; nearest is second-worst; K3 forces a trailing global layer | keep the hierarchy experiment (untested = the open space), but add an honest fourth arm: hierarchy + one exact global path (the Engram-style episodic index) so the "some global access" production answer is represented |
+| even oracle selection loses to full at fixed budget | our cascade must be measured against full-attention recall at equal read budget, not against hope |
+| 128 bytes is 4x under V4's local span | test 128 vs 512-byte exact window |
+| dense-warm-up before sparsity (V3.2, V4) | prime the memory levels dense before switching on cadence writes |
