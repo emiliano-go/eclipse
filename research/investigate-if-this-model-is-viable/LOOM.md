@@ -1152,3 +1152,33 @@ LMTraining's measured answer for generation: at batch 1 the KV cache buys 1.3x (
 ### 35.4 The recommended next experiment (cheapest first)
 
 **Add a k-step-ahead predictive loss on the summary-bank readout** (from the predictive-coding finding). This is a LOSS change, not an architecture change — one line in the training loop — and 2604.03263 already reports a gain on exactly the delayed-recall diagnostic we are failing. The bank must then carry information forward because it is graded on predicting k tiles ahead, not just the next byte.
+
+## 36. The distance gap: the literature's diagnosis and the recipe
+
+### 36.1 The headline finding
+
+**No verified paper trains a distance-conditioned retrieval gate at short distances and shows it extrapolates to long ones.** Every design where retrieval transfers beyond the training window has: (a) an unconditional or distance-blind read, and (b) that read exercised at those distances during training. Our gate is the only distance-conditioned component and the only one never trained at 4K — so the -0.065 far-delta is the predicted outcome, not a surprise.
+
+The measured mechanism (2606.15378): the gradient-influence profile G(d) decays to a flat baseline beyond 2048 tokens — "Large-Window Laziness." Our training distances (384-960) sit entirely inside the gradient-rich zone; the eval distance (4032) sits in the flat zone.
+
+### 36.2 The recipe (train 1K, eval 4K), cheapest first
+
+| step | the fix | the precedent | cost |
+|---|---|---|---|
+| **5 (diagnostic, first)** | freeze the gate at its 1K-learned constant, re-measure 4K far-copy. If CE drops to <= 15.33, the distance conditioning is pure noise and the gate is the whole problem. If still 15.53, the read CONTENT is OOD. | 2606.15378's G(d) analysis | ~20 min |
+| **1 (the main fix)** | **decouple index distance from stream length**: index spans a persistent store across streams; synthesize half the training retrieval events by pairing a query in stream A with a snapshot from stream B at d ~ log-uniform[64, 8192], with >= 30% of events at d > 2048 | Memorizing Transformers (2203.08913: 512-token training subseqs, 8K-262K memory, exact-value kNN, learned gate trained with memory ON — "most heads learned to attend almost exclusively to external memory"); ICLM (2310.10638) | ~1 day |
+| **2** | **distance-bucketed, identity-at-init gate**: 8 log-spaced distance buckets + a distance-independent scalar; zero-init bucket weights (our graft procedure, applied to the gate) | Transformer-XL (1901.02860: 784 train, 3,800 eval = 4.8x transfer with relative PE); ALiBi (2108.12409); CoPE (2405.18719) | ~2 h |
+| **3** | **shrink the gate**: per-head scalar sigmoid(b_g) or single fixed lambda on dev — kNN-LM (1911.00172) uses a single tuned lambda with ZERO training; RETRO's chunked cross-attention is always-on | 1911.00172, 2112.04426, 2305.01625 | ~30 min |
+| **4** | **20-30% of steps at 4K streams** | ProLong (2410.02660): "training with a sequence length beyond the evaluation length boosts long-context performance" | budget-dependent |
+
+### 36.3 The critical design insight
+
+The successful designs (Memorizing Transformers, kNN-LM, RETRO, Unlimiformer) all have **distance-blind reads exercised at far distances during training**. The distance-blind part matters: kNN-LM's single tuned lambda works at any distance because it never learned a distance-conditioned response. Our gate learned "at distances 384-960, use the index" and has no idea what to do at 4032.
+
+**Do NOT touch positional encodings** — RoPE is not in the memory-read path; the agent's explicit recommendation.
+
+### 36.4 The immediate experiment
+
+The diagnostic (step 5) tells us which fix applies:
+- **If freezing the gate helps**: the gate is noise at 4K → apply the distance buckets (step 2) or shrink the gate to a constant (step 3)
+- **If freezing the gate doesn't help**: the read content is OOD → apply the persistent-store cross-stream training (step 1), the main fix
