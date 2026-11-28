@@ -468,3 +468,15 @@ Retrieval accuracy vs stored associations (d=128, random keys, cadence hierarchy
 ### 16.3 The design correction this forces
 
 **The delta-rule levels are a working set, not an archive.** At d=128 they hold ~50-100 retrievable associations; at the 1B config (d_s=2048) the O(d) law gives ~1-2k per level — still tiny against 16k tiles at 1M. Long-range retrieval therefore lives in the **bank (read by the exact layers) and the verbatim index**; the levels serve recency, adaptation, and timescale separation. Section 2.3's "capacity-matched" claim is corrected accordingly: levels are matched to their role as timescale-separated working memories; the archival claim moves to bank+index. This is the reviewer's methodological point proved in practice: measuring retrievable memories changed the architecture's story.
+
+### 16.4 Grid arms 1-3: both capacity predictions confirmed at the model level
+
+| arm | val CE | far-delta @4k | prediction | outcome |
+|---|---|---|---|---|
+| base (window) | **0.7119** | exactly 0.0000 | window blind past 128 | confirmed |
+| mem4 (hierarchy, scalar) | 0.7228 | **+0.0004 ≈ 0** | levels hold O(d) ~ 50 associations — no retrieval at 4k | confirmed |
+| mem4g (+ GDN-2 gates) | 0.7361 | **−0.0000** | gates fix norms, not capacity | confirmed |
+
+The organ-level capacity suite (16.2) predicted both model-level results before the arms finished training: the levels do not deliver long-range retrieval at d=128 under any gate variant, and GDN-2's benefit is norm stability (fro 4.8 vs scalar's 88 growing), not recall. The hierarchy's quality cost is also visible in val CE (+0.011 and +0.024 over base) — the levels add parameters that earn nothing at 1k context in these arms.
+
+Costs across all three arms remain flat (0.10 ms/tok, state ~1.3 MiB, peak growth is the O(T) logits tensor). The next arms test the components the capacity math says must carry distance: the verbatim index (m4gi, training now) and the exact layers (the e-sweep).
