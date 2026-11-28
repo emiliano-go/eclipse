@@ -171,3 +171,53 @@ No architecture makes a 60-100x slower processor carry real training FLOPs; anyt
 - **P6** consolidation never blocks the GPU: CPU work per step stays below GPU step time at all scales tested (measure: overlap profiler, CPU busy % vs GPU idle %).
 - **P7** the exact index lifts far-copy recall from the measured 0.945 to 1.000 for verbatim repeats, at RAM cost linear in context.
 - **P8** removing the CPU organs (running everything on GPU) does not improve step time by more than 5% — proving the partition is load-bearing for capacity, not hiding serialization.
+
+## 10. The context-monotonic objective (the real brief)
+
+The three complaints, made precise and each already measured in this project:
+
+| complaint | our measurement | the structural cause |
+|---|---|---|
+| too much VRAM as context grows | dense 792 MB at 4k; our PSAM builds T x T masks | per-token global state; O(n^2) intermediates |
+| no long context | delta exactly 0.0000 past the window; notebook decays 3.6x from 1k to 16k | no organ that converts context into adaptation |
+| slower as context grows | dense O(n^2); our far-copy harness took minutes at 256k | unbounded denominators; per-chunk re-encoding |
+
+### 10.1 The property, named: context-monotonic quality at flat cost
+
+**Tail CE non-increasing in stream length, per-token time flat, VRAM constant.** Everything this project built so far is at best *flat* in quality (the window: stable, blind) and at worst *degrading* (the notebook). Nobody in it was designed to get **better** with context. The user's brief changes the objective function.
+
+### 10.2 Audit: who has pieces of the property
+
+| source | what it shows | status for our goal |
+|---|---|---|
+| von Oswald 2212.07677; Dai 2212.10559; Ahn 2306.00297 | attention over context IS implicit gradient descent — more context should mean better prediction | theory says monotonicity is native to attention; practice breaks it |
+| Cai et al. 2307.02690, Scaling In-Context Demonstrations | vanilla attention DEGRADES as demonstrations scale; **structured attention restores improvement with more demos** | the one published restoration — for ICL demos, not streaming LM |
+| 2602.04099, Rethinking Perplexity | perplexity becomes unreliable with irrelevant long input — models get WORSE with context (distraction) | the failure side, measured |
+| 2607.01538 | dilution at 1M | the mechanism of the failure |
+| compression view (Language Modeling Is Compression, Deletang et al.) | an adaptive compressor's rate improves with context on redundant data | the ceiling argument: monotonicity is only available where redundancy exists |
+| our x36 | window model tail CE flat at 1k vs 1M (2.6-2.9, noisy) | our own model: stable, not monotonic |
+
+**No published streaming LM architecture has context-monotonic quality as its design goal at flat cost.** Cai et al. prove the property is reachable when the denominator problem is designed out; nobody has done it for autoregressive long context.
+
+### 10.3 Why LOOM's organs are the right shape for it — now stated as the objective
+
+The delta-rule memory is an **online regressor**: every patch is one more (key, value) training pair; regret decreases with data below capacity. The hierarchy keeps every level below capacity (the section 2.3 argument), so each level is *monotonic by construction*, not just non-degrading. The exact index is monotone in coverage (more context = more likely the current patch was seen verbatim). The fast path adapts within its window for free. **Context stops being a haystack and becomes evidence.** This reframes section 2.3: capacity matching was justified by avoiding degradation — under the monotonicity objective it is what makes each level an improving learner rather than a saturating one.
+
+### 10.4 The four invariants (each complaint answered structurally)
+
+1. **No unbounded denominators.** Every softmax sees at most max(2W, d_s) keys. Dilution is impossible, not scaled.
+2. **No per-token global state.** Persistent state = bounded window KV + 4 constant matrices + the RAM index. VRAM is constant in context by construction.
+3. **No unbounded intermediates.** Chunked forward with carried state only; masks are chunk-local. This is also a self-indictment: our PSAM implementation builds T x T masks and re-encodes retrieved chunks — it violates this invariant and must be rewritten for the LOOM build.
+4. **Every organ is a learner.** Each level's update is an online regression below capacity; coverage grows with context.
+
+### 10.5 The honest ceiling, and the control that guards it
+
+Monotonicity is only available on **redundant** streams. On uniform random bytes no predictor can improve (entropy floor). Real text is massively redundant (compression ratios 4-10x) — that redundancy is currently converted into cost and distraction; LOOM converts it into adaptation. **Falsification control:** uniform-random streams must show FLAT tail CE under LOOM (no pseudo-improvement), while real text shows decreasing. A model that "improves" on random bytes is broken, not monotonic.
+
+### 10.6 The new primary metric and the revised stage plan
+
+**The context-scaling curve**: tail CE (last 1k tokens of the stream) at lengths 1k / 4k / 16k / 64k / 256k / 1M, with per-token time and peak VRAM at each point, on real text AND on the uniform-random control.
+
+- **S0 (revised): measure the curve for three configs** — window-only, flat delta memory, 4-level hierarchy — all implemented under invariant 3 (chunk-carried state, no T x T masks). Prediction **P0**: hierarchy tail CE(16k) < tail CE(1k); window flat; random-bytes control flat for all three.
+- **S1** hierarchy vs flat at distance (P1). **S2** cascade vs selection softmax (P2). **S3** paired-seed quality vs the triad at equal cost (P5). **S4** the 1B cost and month decision.
+- **P9 (new)**: per-token time and VRAM at 1M within 10% of the 1k values — the invariant test our current implementations fail and the rewrite must pass.
