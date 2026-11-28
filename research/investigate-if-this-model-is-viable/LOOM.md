@@ -769,3 +769,47 @@ Nobody has combined:
 into one language-model memory architecture. LOOM's organs are all present — the missing piece is the **salience gate** (a one-sigmoid decision: is this tile worth filing?) and the **sparse key projection** (top-k the key vector before the delta write, pattern-separating memories).
 
 Both are single-line changes to the slow path. The salience gate replaces the fixed cadence; the sparse projection extends capacity. Neither has a published ablation in a byte-level LM.
+
+## 27. The v5 graft-then-align smoke: first time memory organs IMPROVE the base
+
+### 27.1 The headline result
+
+The v5 graft procedure (built by agent, verified by Phase 0 identity audit) — even as a SMOKE run (2/8/12 steps, 164 seconds) — achieves:
+
+| metric | value |
+|---|---|
+| base val CE (2 val docs) | 0.6188 |
+| grafted val CE (bank+index+zp shipped) | **0.5587** |
+| **delta vs base** | **−0.0601** |
+
+**The first time the full assembly with memory organs has BEATEN the base on ordinary text.** Every prior attempt (joint training from scratch) degraded quality (0.71 → 1.02-1.10). Graft-then-align doesn't just preserve quality — it improves it.
+
+### 27.2 The leave-one-out verdict: two organs cut, three shipped
+
+| organ | gate after ramp | shipped | verdict |
+|---|---|---|---|
+| bank (exact layers) | 0.833 | yes | opened during ramp, contributes |
+| index (RollingIndex) | 0.834 | yes | opened, contributes |
+| zp (cross-layer mixture) | 0.834 | yes | opened, contributes |
+| **slow (delta levels)** | **0.0** | **NO** | **failed the neutrality gate — removed** |
+| **moe (shared pool)** | **0.0** | **NO** | **failed the neutrality gate — removed** |
+
+The delta levels and MoE could not reach CE-neutrality even in the short alignment phase and were auto-removed. The leave-one-out principle ("only individually-neutral organs ship") produced its first measured architecture decision.
+
+### 27.3 Three bugs the v5 agent found that void prior conclusions
+
+1. **v4 replaces the MLP with the MoE pool** — zeroing the pool deletes the MLP. v5 keeps the MLP and adds the gated pool on top.
+2. **v4's `need_z` never includes the exact bank** — the bank and bank_idxr arms in the five-arm run had their exact layers DEAD (no summaries were ever built). **Any conclusion drawn about the bank arm in the v4 five-arm run is void.**
+3. **The gate alone is not identity** — each organ's out-projection must also be zeroed at graft. Without it, Phase-1 KL starts at 240-400 nats instead of 0.2, and the alignment learns "output zero" (lobotomy) instead of a correction.
+
+### 27.4 The causal-corrected five-arm: what it shows so far
+
+| arm | val CE | far span CE (no_copy) | far-delta (direct) |
+|---|---|---|---|
+| base | 0.7757 | 14.8209 | 0 (blind, correct) |
+| bank | 0.7803 | 13.9992 | 0 (helps general quality, does NOT retrieve repeats) |
+| idxr | 0.7857 | 14.8447 | **−0.084** (index fires but HURTS the span prediction) |
+
+The bank's +0.82 CE improvement on the span is general quality, not retrieval (all four variants identical). The index arm's NEGATIVE far-delta means the per-position trailing query fires on the phrase span but the learned gate adds noise rather than signal — the curriculum trains at ≤1024 distances, the eval is at 4096.
+
+**Implication for the architecture**: the bank needs the graft procedure (v5), not the joint-from-scratch procedure; the index needs the crossbatch negatives curriculum (§22.3) and training at held-out distances. The v5 smoke's +0.06 CE improvement shows the path.
