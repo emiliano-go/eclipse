@@ -992,3 +992,26 @@ The second brain-mechanism test (agent) ran the two-level bank + delta-rule expe
 Medium: Ebbinghaus decay (negative result — 2604.11508 fits exponential to 0.1-0.8% of samples; test decay-as-policy not law); retroactive interference as compression. Low: retrieval-induced forgetting (never ablated as pure suppression).
 
 The 90%-in-24h claim corrected: the forgetting curve is power-law (fast early drop, long tail), not exponential.
+
+### 30.6 Uncovered neuroscience mechanisms: five gaps rated for transfer
+
+The synaptic-tagging agent's findings on what has NOT been applied to LM memory:
+
+| mechanism | evidence | transfer | LOOM design change |
+|---|---|---|---|
+| **synaptic tagging & capture** (two-stage write) | 1206.3697 (molecular model); Luboeinski/Tetzlaff 2021 (network-level, weak memories get CONSOLIDATED); Benna-Fusi 1802.07239 (multi-timescale forgetting reduction) | **HIGH** | two-tier write: the delta state is the TAG (fast, labile); the bank entry is the CAPTURE (slow, durable). Currently both happen simultaneously — they should be decoupled: the tag fires at tile close, the capture fires only if the tag persists across a sleep pass |
+| **reverse (newest-first) replay** | 1910.08780 (reverse beats uniform on sparse-reward DQN); 2102.11914 (robot maze, reverse accelerates learning); 2606.31495 ablation: **replaying only a recent window is WORSE THAN NO REPLAY** | **MEDIUM** | the sleep loop's replay order should be newest-first; the ablation warns against recent-window-only replay |
+| **predictive coding as memory write** | 2606.31495 (prediction error writes, triggers offline replay, powers metacognition: +17.7 pts retention, AUROC 0.966 known-vs-novel); 2508.03341 NEMORI | **HIGH** | the model's own next-byte error IS the surprise gate — our brain test (section 29) already confirmed this at the organ level; the gap is implementing it at the model level |
+| **Hebbian + anti-Hebbian alternation** | 2102.11174 (purely additive fast weights have a capacity limit; delta correction fixes it); 2412.06464 GDN (gating + delta rule are complementary, beats both alone) | **HIGH** | we already have the delta rule (anti-Hebbian); the gap is adding a Hebbian term (outer-product reinforcement of successfully-retrieved entries) — the two together extend the temporal span |
+| **stream-level neuromodulation** | 2610.40757 AutoHebb (global 3-factor Hebbian, zero-shot continual learning); 2512.13859 (activity-dependent gating pushes associative memory past Hopfield critical capacity) | **MEDIUM** | a global scalar ("this stream matters") multiplying all bank writes — per-stream rather than per-tile; different from the surprise gate which is per-tile |
+| **chunking as memory-unit formation** | H-Net 2507.07955 (byte-level beats BPE at matched compute); BLT 2412.09871 (entropy-sized patches); HVM 2410.21332 (learned dictionary beats Lempel-Ziv on babyLM) | **HIGH** (but already shipped as compute segmentation) | the unapplied version: use the chunk boundaries to form memory units rather than just cutting compute — each learned chunk becomes a single bank entry instead of a fixed 64-byte tile |
+
+**One ID correction from the agent**: arXiv:2107.12979 is Millidge et al. (Predictive Coding review), NOT the Luboeinski/Tetzlaff STC paper — correct citation is Comms Biol 2021, DOI 10.1038/s42003-021-01778-y.
+
+### 30.7 The five genuinely unapplied gaps (the novelty frontier)
+
+1. **Tag/capture two-stage write into an LM bank** — conceptual only (2605.05097); no implementation exists
+2. **Newest-first replay for LM consolidation** — no AI paper isolates the replay order for language models
+3. **Byte LM writing from its own prediction error** — our surprise gate is the first organ-level test; model-level is the gap
+4. **Stream-level scalar neuromodulator gating bank writes** — unpublished (closest are per-token and per-pattern)
+5. **Chunking as memory-unit formation** — chunking exists for compute segmentation, not for memory-unit boundary setting
