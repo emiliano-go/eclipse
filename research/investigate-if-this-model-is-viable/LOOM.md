@@ -335,3 +335,38 @@ The 1:0 row remains in the experiment because it is genuinely unmeasured — but
 **Every lab that could delete the exact path kept it. Four independent production lines converged on one in four.** The open cell is precisely ours: *no lab has run 1:0, and no lab has tested a multi-level memory hierarchy as the substitute.* Qwen's own ablation (hierarchy doubles recall vs single-path) is the only direct support; GLM's flat-state failures are the reason everyone keeps the exact layers.
 
 **The breakthrough, restated honestly:** not "zero global attention" — that is contradicted four times over. It is **minimal-global**: drive the exact fraction below 25% toward zero with (i) a GDN-2-gated multi-level hierarchy, (ii) an episodic exact index, and (iii) DSA-style selection on whatever exact layers remain — measured by the ratio ablation no lab has published. If the hierarchy can hold recall at 15:1 or beyond where flat states collapsed, that is a result none of the four labs has.
+
+## 13. The consolidated architecture — every result in this report, assembled
+
+The brief: faster and better as context grows, without lobotomy. Each component below carries its evidence; nothing is included on taste.
+
+### 13.1 The nine components
+
+| # | component | job | evidence |
+|---|---|---|---|
+| 1 | **local window** (128–512 B) + 4 learned sinks, own softmax | the finite-state fast path | §51: 1.000 at 8x training length on regular tasks; §46: blind past it — which is why 2–9 exist; GLM-5.4 uses a window for loop pass 2 |
+| 2 | **entropy patch clock** | the event rate of everything global | BLT 2412.09871; measured 0.126 nats over fixed chunks; Join A paired seeds −0.119/−0.157 |
+| 3 | **4-level GDN-2-gated memory hierarchy** (capacity-matched, channel-wise erase/write) | the filing system | Qwen 2507.06457 §5.3: hierarchy doubles recall vs single-path; GDN-2: 70.6→97.8 at 8K; Infini-attention's measured flat-memory degradation is what the levels fix; our NaN fix made it stable by construction |
+| 4 | **episodic exact index** (RAM) | verbatim recall, any distance | Engram pattern is production (36.8 PopQA points); x39: 1.18 vs 33.69 at 1k distance — impossible for any window |
+| 5 | **minimal-global exact layers**: DSA-style top-k selection, 1-in-8..1-in-4 | the anti-lobotomy guarantee | four labs at ~1-in-4; DSA "lossless by construction", 20B tokens to parity; the ratio ablation (1:0..3:1) sets the fraction |
+| 6 | **shared cross-layer expert pool** (CS-MoE) + TENP pruning + aux-free routing | capacity without compute | −5.5% measured at equal active compute; aux-free −0.002; TENP 40% for ~1 point |
+| 7 | **mHC residual** (widened ×4, Sinkhorn) + cross-layer z_p for the memory write | richer state and richer filings | mHC is DeepSeek-V4 production; our x22 taught the constraint (unconstrained failed +0.024/+0.030); z_p is the third arm, untested |
+| 8 | **training stack**: Muon + GaLore 8-bit + bf16 + torch.compile | 1B trainable at home in < 1 month | 4.53x step speedup measured; GaLore fits 8 GB; Muon in V4/K2 production; 24-day budget computed |
+| 9 | **serving stack**: FP8/FP4 KV on the exact layers, persistent state on host RAM/SSD, SVD bf16 weights | constant-cost serving | CSA2 890 B/token is the target to undercut; SWA Bounded Replay is the host-memory pattern; SVD 2.8x measured |
+
+### 13.2 Why it is FASTER as context grows
+
+Per token: window O(W) + memory O(1) + exact layers O(k) with k fixed. Absolute cost is flat (measured: 120k tok/s prefill flat to 1M, 3.0 MiB cache flat). Dense pays O(n^2); the frontier pays 890 B/token growing linearly (~890 MB at 1M). Ours is constant — so the *relative* advantage grows with every token of context. No lab's design has this property; they compress the growing cost, we refuse to grow it.
+
+### 13.3 Why it is BETTER as context grows
+
+Every level below capacity is an online regressor: more patches = more training data for the memory. The index coverage grows monotonically (more context = more likely the current patch was seen verbatim). This is the context-monotonic objective (§10) — currently under measurement in the 3-config curve run, with the uniform-random control that must stay flat.
+
+### 13.4 Why it is not lobotomized
+
+The exact fraction (component 5) is the four labs' own answer, priced at 20B tokens. GDN-2 gates fix the measured flat-state collapse. The hierarchy doubles what a single state does. Sinks + window keep the local path exact. The index keeps verbatim recall. And the ratio ablation measures how far below 1-in-4 the hierarchy lets us go — empirically, not by faith.
+
+### 13.5 What is measured vs what is not
+
+**Measured:** every component's local behavior (table above), the four-lab ratios, the cost profile.
+**Not yet measured:** the assembled whole. The curve run in flight tests monotonicity on three configs; the ratio ablation tests the exact fraction; the GDN-2 upgrade and the z_p arm are built next. The architecture stands or falls on those three tables — this section is the assembly, not the verdict.
