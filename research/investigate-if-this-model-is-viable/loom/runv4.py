@@ -133,9 +133,18 @@ def main():
                           ("shifted_1b", dict(put=True, shift=1)),
                           ("multi_3", dict(put=True, n_occ=3)),
                           ("no_copy", dict(put=False))]:
-            ce, _ = forward_ce(model, make_variant(va, phrase, **kwv), tail=64)
+            s_var = make_variant(va, phrase, **kwv)
+            # INDIRECT (tail): downstream influence on positions after the phrase
+            ce_tail, _ = forward_ce(model, s_var, tail=64)
+            # DIRECT (span): CE on the phrase span itself [4096, 4160)
+            with torch.no_grad():
+                lg = model(s_var, ids_cpu=s_var.cpu())
+                preds = lg[:, 4095:4159].reshape(-1, 260).float()
+                targets = s_var[:, 4096:4160].reshape(-1)
+                ce_span = float(F.cross_entropy(preds, targets))
             print(json.dumps({"arm": a.arm, "stage": "far", "variant": name,
-                              "ce": round(ce, 4)}), flush=True)
+                              "ce_tail": round(ce_tail, 4),
+                              "ce_span": round(ce_span, 4)}), flush=True)
     torch.save({"model": model.state_dict(), "arm": a.arm, "kw": ARMS[a.arm]},
                f"/data/ornith-byte/loom4_{a.arm}.pt")
     print(json.dumps({"arm": a.arm, "stage": "done"}), flush=True)

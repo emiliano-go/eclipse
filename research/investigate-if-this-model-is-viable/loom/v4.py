@@ -38,22 +38,24 @@ class Loom4(Loom2):
             x = self.emb(ids[:, t0:t1])
             if self.slow is not None:
                 x = x + read_vec[:, None, :]
-            if self.use_index and ids_cpu is not None and t1 - t0 >= 8:
+            if self.use_index and ids_cpu is not None:
+                # PER-POSITION TRAILING QUERY (causal fix, review 8):
+                # position p receives a retrieval vector based ONLY on the
+                # 8 bytes at positions p-7..p — never from bytes after p.
+                # The previous version queried all 57 grams of the tile and
+                # broadcast one result to the whole tile, leaking future
+                # bytes into position 0's prediction.
                 idx_add = torch.zeros_like(x)
                 for b in range(B):
-                    # query EVERY 8-gram of the incoming tile (57 lookups,
-                    # most recent hit wins): catches repeats at ANY byte
-                    # alignment, not just those starting at a tile boundary.
-                    # Causal: the tile's own grams are stored only at close.
-                    gram_bytes = ids_cpu[b, t0:t1].tolist()
-                    hit = None
-                    for i in range(0, len(gram_bytes) - 7):
-                        h = ridx[b].lookup(tuple(gram_bytes[i:i + 8]))
-                        if h is not None:
-                            hit = h
-                    if hit is not None:
-                        gate = torch.sigmoid(self.idx_gate(hit)).mean()
-                        idx_add[b] = (torch.tanh(self.idx_proj(hit)) * gate)[None, :]
+                    all_bytes = ids_cpu[b].tolist()
+                    for p in range(t0, t1):
+                        if p < 8:
+                            continue
+                        key = tuple(all_bytes[p - 7:p + 1])
+                        hit = ridx[b].lookup(key)
+                        if hit is not None:
+                            gate = torch.sigmoid(self.idx_gate(hit)).mean()
+                            idx_add[b, p - t0] = (torch.tanh(self.idx_proj(hit)) * gate)
                 x = x + idx_add
             pos = torch.arange(t0, t1, device=dev)
             hs = []
