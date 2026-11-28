@@ -480,3 +480,49 @@ Retrieval accuracy vs stored associations (d=128, random keys, cadence hierarchy
 The organ-level capacity suite (16.2) predicted both model-level results before the arms finished training: the levels do not deliver long-range retrieval at d=128 under any gate variant, and GDN-2's benefit is norm stability (fro 4.8 vs scalar's 88 growing), not recall. The hierarchy's quality cost is also visible in val CE (+0.011 and +0.024 over base) — the levels add parameters that earn nothing at 1k context in these arms.
 
 Costs across all three arms remain flat (0.10 ms/tok, state ~1.3 MiB, peak growth is the O(T) logits tensor). The next arms test the components the capacity math says must carry distance: the verbatim index (m4gi, training now) and the exact layers (the e-sweep).
+
+## 17. Review 4 — dispositions with new measurements, and the curriculum fix verified
+
+### 17.1 O(d) qualified, then upgraded by a dimension sweep
+
+Per the reviewer: O(d) was an empirical result at one dimension. Measured across **d = 64, 128, 256, 512** — accuracy vs n/d is dimension-stable:
+
+| n/d | 0.25 | 0.5 | 1 | 2 | 4 |
+|---|---|---|---|---|---|
+| d=64 | 0.75 | 0.47 | 0.28 | 0.21 | 0.09 |
+| d=128 | 0.72 | 0.47 | 0.30 | 0.17 | 0.09 |
+| d=256 | 0.63 | 0.42 | 0.25 | 0.15 | 0.09 |
+| d=512 | 0.73 | 0.44 | 0.26 | 0.15 | 0.09 |
+
+Storage capacity ≠ retrievable capacity, and the retrievable law is a function of n/d with the 50%-accuracy point at n ≈ 0.4–0.5d, stable over an 8x dimension range. Still implementation-specific (scalar-gate delta rule, random keys, 0.5 error threshold) — not claimed as a theorem about delta-rule memories in general.
+
+**The reviewer's revised division of responsibilities is adopted verbatim** (§16.3): levels = working set and timescale separation; summary bank = long-range semantic retrieval; RollingIndex = exact and repeated-content retrieval; window = local computation.
+
+### 17.2 BucketedBank — the complexity claim corrected, and dilution measured
+
+The reviewer is mathematically right: with fixed G and B, (N/G + B·G)d is **still O(Nd) — a 32x constant-factor reduction, not context-independence**. Corrected in the doc; the path to sub-linear is hierarchical indexing of the bucket means themselves (queued).
+
+Dilution, measured honestly (adversarial layout: 64 buckets of background-aligned entries, one needle bucket): a single **perfectly aligned needle lifts its bucket mean by ~2.5 sigma** (needle/G over noise/sqrt(G)) and top-4 selection catches it at every fraction tested; dense and bucketed agree. The risk regime is named, not hidden: **partially aligned needles (~1 sigma, borderline) and correlated backgrounds** — those arms join the retrieval-accuracy suite.
+
+### 17.3 RollingIndex units, and the coverage question
+
+Fixed everywhere: **22.2 MB per 1M BYTES of input** at d=128 — never "per 1M tokens". The reviewer's coverage suite is queued: unique vs common 8-grams, occurrence competition, shifted repetitions, multiple continuations, millions of intervening tiles, adversarial repeated patterns. The recency cap's horizon is acknowledged as uncharacterized until that suite runs.
+
+### 17.4 BoundedSlowPath — the technical appendix, honestly derived
+
+The bound is **per-row L2**: with normalized keys (‖k̂‖₂ = 1), tanh-bounded values (|v| ≤ 1), zero initial state, and channel-wise gates coupled as b + w ≤ 1,
+
+  ‖row_i(M)‖₂ <= (b + w)·‖row_i‖₂ + w  =>  ‖row_i(M)‖₂ <= σ_w/(1 − σ_w)
+
+hence ‖M‖_F <= √d · σ_w/(1 − σ_w) and spectral <= Frobenius. The earlier per-entry phrasing was looser than this; the row form is the correct statement. The measured Frobenius 0.76 over 5000 writes is a finite experimental observation sitting far below the worst case (9·√128 ≈ 102) — the guarantee and the observation are kept distinct, exactly as the reviewer requires.
+
+### 17.5 The curriculum fix — diagnosed, built, verified
+
+The m4gi failure (far-delta −0.0032) was diagnosed as an **untrained pathway**: the index fires deterministically at eval, but real text within a 1024-byte stream almost never contains a duplicate 64-byte tile, so the injection gate never received gradient from a retrieval event. `runv3.py` restores the x39 curriculum — 30% of training streams receive a verbatim 64-byte repeat at a random tile-aligned distance.
+
+**Verified**: full_e4 + curriculum, 150 steps only — far-delta **+0.0118** (positive, where every untrained index arm measured ~0). The grid's non-curriculum arms therefore measure organ *presence*; the curriculum arms measure organ *function*, and both tables will be reported separately.
+
+### 17.6 Adopted experiment queue additions
+
+- The reviewer's **combined ablation** (window / +hierarchy / +bank / +index / +bank+index / full — complementarity vs redundancy).
+- The **memory substitution experiment**: full architecture minus each mechanism in turn, facts planted at 128B / 4K / 64K / 1M distances plus conflicting pairs — producing the map of which mechanism is responsible at each distance. This becomes the capstone evaluation after curriculum training.
