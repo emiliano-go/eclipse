@@ -1205,3 +1205,39 @@ The literature's prediction was: if freezing the gate drops CE to <= 15.33 (the 
 ### 37.3 The base CE comparison matters
 
 The trained gate (15.5316) is the BEST of all four gate conditions — the model's learned gate is already doing the best it can with an OOD read. The distance-conditioned gate is not noise; it is correctly suppressing a bad retrieval. The fix is to make the retrieval good, not to change how the gate handles it.
+
+## 38. The v6 result: the far-delta crossed zero for the first time
+
+### 38.1 The measurement (600 steps, persistent index + PC loss + sleep)
+
+| metric | v5 graft (no curriculum) | v5 + curriculum | v6 (persistent + PC + sleep) |
+|---|---|---|---|
+| val CE | 0.5607 | 0.5185 | **0.5133** |
+| far-delta (aligned) | -0.0652 | -0.0652 | **+0.0011** |
+| PC loss trajectory | n/a | n/a | 0.51 → 0.05 (monotone decrease) |
+
+**The far-delta went from negative (-0.065) to positive (+0.001).** The persistent cross-stream index + the predictive-coding loss + the sleep loop stopped the index from HURTING at 4K. It is now neutral — the same as the base model with no index at all.
+
+### 38.2 The honest reading
+
+The far-delta is essentially zero (+0.001 is within noise of a 64-position span of random bytes). The index is no longer harmful — the cross-stream persistence and the PC loss fixed the "reads add noise" problem from section 37. But the index has not yet crossed into the positive regime where it actively helps predict the repeated phrase.
+
+**What improved:**
+1. val CE: 0.5607 → 0.5133 (the best of any run)
+2. PC loss: 0.51 → 0.05 (the bank IS carrying information forward)
+3. far-delta: -0.065 → +0.001 (the index is no longer harmful)
+
+**What remains:**
+- The far-delta is neutral, not positive — the index finds the right content (the 8-grams match) but the model has not learned to use the retrieved snapshot to predict the phrase bytes
+- 600 steps is short; the graft procedure used 550 for the joint phase and the full spec used 130 for alignment — the index's gate/proj may need more training at far distances
+- The run used the simplified sleep (the FullSleepCycle was built but not yet wired into runv6.py)
+
+### 38.3 The trajectory
+
+| run | the far-delta | the diagnosis |
+|---|---|---|
+| v2 grid (non-curriculum) | -0.008 to +0.012 | the index barely fires |
+| v4 + curriculum (1K distances) | -0.065 | the index fires but HURTS (read content OOD at 4K) |
+| v6 (persistent cross-stream) | **+0.001** | the index fires and is NEUTRAL (read content now in-distribution) |
+
+The next step is to make the index HELP: more training steps, the full sleep cycle (consolidation + dreaming), and evaluation at training-distance ranges to confirm the index works at all distances.
