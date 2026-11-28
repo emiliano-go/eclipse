@@ -38,6 +38,9 @@ def main():
     ap.add_argument("--sleep_every", type=int, default=100)
     ap.add_argument("--sleep_replay", type=int, default=32)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--out", default="/data/ornith-byte/loom8_v6.pt",
+                    help="checkpoint path; smoke runs MUST pass --out to a "
+                         "scratch name so they never clobber the real artifact")
     a = ap.parse_args()
     torch.manual_seed(a.seed)
     np.random.seed(a.seed)
@@ -107,7 +110,7 @@ def main():
         ces = []
         for i in range(8):
             ids = torch.as_tensor(va[i][0])[None].to(dev)
-            lg, _ = model(ids, ids_cpu=ids.cpu(), persistent_index=pidx)
+            lg, _ = model(ids, ids_cpu=ids.cpu(), persistent_index=pidx.clone())
             preds = lg[:, -1024:-1].reshape(-1, 260).float()
             targets = ids[:, -1023:].reshape(-1)
             ces.append(float(F.cross_entropy(preds, targets)))
@@ -121,7 +124,7 @@ def main():
                           ("multi_3", dict(put=True, n_occ=3)),
                           ("no_copy", dict(put=False))]:
             s_var = make_variant(va, phrase, **kwv)
-            lg, _ = model(s_var, ids_cpu=s_var.cpu(), persistent_index=pidx)
+            lg, _ = model(s_var, ids_cpu=s_var.cpu(), persistent_index=pidx.clone())
             preds = lg[:, 4095:4159].reshape(-1, 260).float()
             targets = s_var[:, 4096:4160].reshape(-1)
             ce_span = float(F.cross_entropy(preds, targets))
@@ -144,7 +147,7 @@ def main():
         for name, kwv in [("aligned_close", dict(put=True)),
                           ("no_copy_close", dict(put=False))]:
             s_var = make_close(va, phrase, **kwv)
-            lg_c, _ = model(s_var, ids_cpu=s_var.cpu(), persistent_index=pidx)
+            lg_c, _ = model(s_var, ids_cpu=s_var.cpu(), persistent_index=pidx.clone())
             preds_c = lg_c[:, 511:575].reshape(-1, 260).float()
             targets_c = s_var[:, 512:576].reshape(-1)
             ce_close = float(F.cross_entropy(preds_c, targets_c))
@@ -156,7 +159,7 @@ def main():
                           "fp": pidx.fp, "age": pidx.age, "tick": pidx.tick},
                 "gates": ck.get("gates", {}),
                 "steps": a.steps, "pc_weight": a.pc_weight},
-               "/data/ornith-byte/loom8_v6.pt")
+               a.out)
     print(json.dumps({"stage": "done"}), flush=True)
 
 

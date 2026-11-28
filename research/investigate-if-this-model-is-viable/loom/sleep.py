@@ -106,9 +106,12 @@ class FullSleepCycle:
             read = self.model.slow.step(dream, mems, 0)  # read back
             scores.append(F.mse_loss(read, dream).item())
 
-        # Select: top-k by importance + random for diversity
+        # Select: top-k by importance (the WORST-recalled dreams — highest
+        # MSE — are the ones worth training on; the audit caught the
+        # original order[:top_k] selecting the best-recalled instead) + random
+        # for diversity.
         order = sorted(range(len(dreams)), key=lambda i: scores[i])
-        selected = set(order[:top_k])
+        selected = set(order[-top_k:])
         remaining = [i for i in range(len(dreams)) if i not in selected]
         if remaining and n_random > 0:
             selected.update(random.sample(remaining, min(n_random, len(remaining))))

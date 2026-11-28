@@ -100,11 +100,22 @@ def main():
         pidx.age = ix["age"].to(dev)
         pidx.tick = int(ix.get("tick", 0))
 
+    # dual-report: with the train-filled index (serving memory) AND with an
+    # empty index (weights only). The gap between the two numbers is the
+    # train-memory contribution (audit F3).
     bpb, ce, per_doc = compute_bpb(model, va, a.n_docs, a.tail,
-                                   persistent_index=pidx)
+                                   persistent_index=pidx.clone() if pidx else None)
     result = {"stage": "bpb", "bpb": round(bpb, 4), "ce": round(ce, 4),
               "docs": a.n_docs, "total_bytes": a.n_docs * a.tail}
     print(json.dumps(result))
+    if pidx is not None:
+        from v6 import PersistentIndex as _PI
+        bpb_e, ce_e, _ = compute_bpb(model, va, a.n_docs, a.tail,
+                                    persistent_index=_PI(table_bits=18, d=128,
+                                                         device=dev))
+        print(json.dumps({"stage": "bpb_empty_index", "bpb": round(bpb_e, 4),
+                          "ce": round(ce_e, 4), "train_memory_gap":
+                          round(bpb - bpb_e, 4)}))
     if a.verbose:
         for d in per_doc:
             print(json.dumps(d))

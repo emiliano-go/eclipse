@@ -1576,3 +1576,40 @@ params (armed, runs when GPU frees); (ii) candidate C2 — PEER-style (2407.0415
 fine-grained shared expert pool (~1k tiny experts) + per-layer router deltas;
 (iii) candidate C3 — Matryoshka-DEPTH nesting (2608.09703 recipe) where the
 first-k-layers submodel doubles as the entropy-patch patcher.
+
+## 47. Verifier-resistant guards: the protocol (research 28/11/26)
+
+Theory: adaptive holdout reuse overfits at O(sqrt(k/n)) (Dwork 1506.02629);
+acceptance-conditioned-on-beating-the-same-holdout is itself the leak
+(Ladder 1502.04585); external-verifier self-improvement converges to the
+verifier's knowledge center and reverses unless the verifier is reliable
+(2510.16657 — LOOM's exact architecture). Measured: 8-doc BPB is
+noise-limited at the 0.01 scale; 32-doc shows REM harmful where 8-doc gave
+both signs.
+
+Protocol for Guards A/B/C:
+1. Dev pool 32-64 docs; decide on PER-DOC PAIRED deltas (between-doc variance
+   is huge; paired differencing removes it). n >= (2*sigma_d/eps)^2.
+2. Guard B accepts only if (i) lower confidence bound of paired mean
+   < -eps (eps ~0.005, min_delta=0 accepts noise) AND (ii) worst-doc
+   delta <= +0.005 (blocks memorize-a-few-docs Goodharting).
+3. Split halves: dream SELECTION uses half A, guard VERDICT uses half B;
+   swap roles each cycle. Selection and verification pressure never hit the
+   same docs.
+4. Rotation: after ~25 decisions per half, retire it; replacements come
+   from later/unseen corpus regions (LatestEval 2312.12343), not reshuffles.
+5. Locked canary: 16 docs never used in accept/reject, evaluated every ~10
+   cycles. Dev-vs-canary divergence > 0.01 and growing = the alarm
+   (Rip van Winkle's Razor 2102.13189). Track kurtosis of per-doc deltas too
+   (concentration = doc memorization).
+6. Never feed raw dev deltas back to dream selection (Ladder's lesson).
+7. Guard C keeps the U-curve (sound, 2602.14029) but estimates it on the
+   canary, not the reused dev set.
+8. Every ~10 cycles: WAKE-only control cycle to audit how much accepted
+   delta is just continued training (Spurious Rewards 2506.10947: gains can
+   arrive without the intended signal doing anything).
+
+Falsifiable prediction: after ~50-100 Guard-B decisions on 8 reused docs,
+dev "improves" >= 0.02 while canary flattens/regresses. Detection: the
+canary from day one. If dev and canary track within 0.005 past 100
+decisions, that is a publishable reuse-robustness negative result.

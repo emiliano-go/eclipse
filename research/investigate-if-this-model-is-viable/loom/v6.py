@@ -50,14 +50,42 @@ class PersistentIndex:
         self.fp = torch.full((self.size,), -1, dtype=torch.long, device=device)
         self.age = torch.zeros(self.size, dtype=torch.long, device=device)
         self.tick = 0
+        self.read_only = False
+
+    def clone(self):
+        """Deep copy — eval passes a clone so evaluation stores never
+        pollute the live index (findings F2/F3 of the adversarial audit)."""
+        other = PersistentIndex(table_bits=int(math.log2(self.size)), d=self.d,
+                                device=self.device)
+        other.table = self.table.clone()
+        other.seen = self.seen.clone()
+        other.fp = self.fp.clone()
+        other.age = self.age.clone()
+        other.tick = self.tick
+        other.read_only = self.read_only
+        return other
 
     def store(self, keys, snapshots):
-        """keys: (n,) int64; snapshots: (n, d) — scatter, latest-wins."""
+        """keys: (n,) int64; snapshots: (n, d) — scatter, latest-wins.
+
+        Duplicate slots WITHIN one call must resolve to the LAST writer for
+        all three tensors together: three independent scatters over
+        duplicate indices let fp record key K while table holds a different
+        same-call writer's snapshot (audit F1 — the fingerprint defense
+        defeated by call-internal collisions). Dedupe first.
+        """
+        if self.read_only:
+            return
         idx = keys % self.size
-        self.table[idx] = snapshots.detach()
-        self.seen[idx] = 1.0
-        self.fp[idx] = keys
-        self.age[idx] = self.tick
+        order = torch.argsort(idx, stable=True)
+        idx_s = idx[order]
+        keep = torch.ones_like(idx_s, dtype=torch.bool)
+        keep[:-1] = idx_s[:-1] != idx_s[1:]  # last occurrence per slot
+        f_idx = idx_s[keep]
+        self.table[f_idx] = snapshots[order][keep].detach()
+        self.seen[f_idx] = 1.0
+        self.fp[f_idx] = keys[order][keep]
+        self.age[f_idx] = self.tick
         self.tick += 1
 
     def retrieve(self, keys):
@@ -108,6 +136,10 @@ class Loom6(Loom5):
             shifted = torch.zeros_like(ids)
             shifted[:, k:] = ids[:, :T - k] if k > 0 else ids
             keys = keys * 261 + (shifted + 1)
+        # sentinel for the 7 stream-head partial keys: a -1 key can never
+        # fingerprint-match a stored key (stores only receive positions >= 7),
+        # so the aliasing of audit F5 is blocked at the index level itself.
+        keys[:, :min(7, T)] = -1
         return keys
 
     def forward(self, ids, ids_cpu=None, ent=None, persistent_index=None):
@@ -134,6 +166,11 @@ class Loom6(Loom5):
                 raw, seen = persistent_index.retrieve(h)
                 raw = raw.view(B, t1 - t0, self.d)
                 seen = seen.view(B, t1 - t0, 1)
+                if t0 == 0 and t1 >= 7:
+                    # stream-head positions 0..6 have partial (zero-padded)
+                    # keys whose most-significant byte IS the current byte —
+                    # they alias any stored 8-gram ending in it (audit F5).
+                    seen[:, :7] = 0.0
                 gate = torch.sigmoid(self.idx_gate(raw))
                 g_idx = g.get("index", torch.tensor(1.0, device=dev))
                 idx_add = g_idx * torch.tanh(self.idx_proj(raw)) * gate * seen
