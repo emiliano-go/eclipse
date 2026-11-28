@@ -221,3 +221,30 @@ Monotonicity is only available on **redundant** streams. On uniform random bytes
 - **S0 (revised): measure the curve for three configs** — window-only, flat delta memory, 4-level hierarchy — all implemented under invariant 3 (chunk-carried state, no T x T masks). Prediction **P0**: hierarchy tail CE(16k) < tail CE(1k); window flat; random-bytes control flat for all three.
 - **S1** hierarchy vs flat at distance (P1). **S2** cascade vs selection softmax (P2). **S3** paired-seed quality vs the triad at equal cost (P5). **S4** the 1B cost and month decision.
 - **P9 (new)**: per-token time and VRAM at 1M within 10% of the 1k values — the invariant test our current implementations fail and the rewrite must pass.
+
+## 11. The production landscape as of 28/11/26 — collisions and what survives
+
+Searched after the fact that should have been searched first: the newest frontier models.
+
+### 11.1 DeepSeek-V4.1-Flash (arXiv 2609.19969, 17/09/26) and the Engram papers
+
+The Flash line exists for exactly our workload — input-heavy agent streams at 1M tokens:
+
+- **CSA2** (Compressed Sparse Attention 2) with **cross-layer KV reuse** and **FP4 KV**: global KV footprint **890 bytes/token** — 1/4 of V4-Flash; **SWA Bounded Replay** keeps persistent KV on **SSD/host memory**, 1/8 of V4-Flash.
+- **CED** (Causal Encoder-Decoder): **16B active at decode, 8B at prefill** — production now splits capacity by phase, adjacent in spirit to our two-clock split (they split by workload phase; we split by information rate).
+- **Engram** (per 2610.35985 and 2611.11820): a **conditional memory layer of hashed n-gram tables** with a GEMM and a gate inside DeepSeek-V4.1-Flash; removing it costs **36.8 PopQA points** (third-party measured).
+
+### 11.2 Collisions, honestly recorded
+
+| LOOM claim | production status | what remains ours |
+|---|---|---|
+| hash-index memory as architectural organ | **TAKEN — Engram ships it** and is measured load-bearing | Engram is a *parametric* n-gram embedding table (static knowledge); ours is *episodic*: an index over the current context's patches, written during the forward pass |
+| cold state on host RAM/SSD | **TAKEN — SWA Bounded Replay** offloads persistent KV to host memory | we put *memory organs and the context index* there, with local-learning consolidation on CPU (the learning-rule partition is still unclaimed) |
+| compressed/sparse attention for 1M | the standard: CSA2; **GLM-5 adopts DeepSeek's DSA** (arXiv 2602.15763) "while maintaining long-context fidelity" | we remove attention beyond the window entirely — every frontier model still runs attention as its long-range backbone |
+| pretrain-then-convert (loop) | a hot line: Training-Free Looped Transformers (2605.23872), ARLoop (2611.05234), **UpLoop — looping via upcycling at no extra pretraining compute** (2610.41720) | nothing left to claim here; cite and use |
+
+### 11.3 The comparison the design must now win
+
+DeepSeek's own numbers give the target: **890 B/token, growing linearly at 1M = ~890 MB of KV.** LOOM's persistent state is **constant** — window KV + 4 matrices + the index — roughly a megabyte at the current config, **amortizing to ~0 B/token as context grows.** Every frontier model pays per token for context; the design bet is that an episodic memory hierarchy can hold recall where they hold a compressed attention cache — at a cost that stops growing. That bet is still unmeasured at scale, and it is now the *entire* claim, stated with the collisions visible.
+
+**One honest correction to section 9:** the RAM tier's headline organ must be described as episodic (context-indexed) memory, never as "hash tables attached to a model" — Engram owns that phrasing and that mechanism.
