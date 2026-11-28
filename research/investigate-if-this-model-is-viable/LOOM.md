@@ -118,3 +118,56 @@ Each stage's negative result is recorded, per this report's standing rule: untes
 - vs **Elastic Memory/Titans**: those compress a signal into one state; LOOM routes information into a hierarchy by entropy, and never lets a matrix exceed its fast-weight capacity.
 - vs **NSA/DeepSeek-V4**: no selection softmax at all; descent replaces selection.
 - vs **EntropyMoE**: it routes FFN experts by patch entropy; LOOM routes *memory levels* — and cites it as the source of the coordinate.
+
+## 9. Tiered clocks: the three-resource co-design
+
+### 9.1 What this machine actually has, measured
+
+| resource | measured | comparative advantage |
+|---|---|---|
+| GPU (RTX 3070) | 15.5 TFLOPS effective (bf16+compile, our run), 8 GB | FLOPs; the binding resource |
+| CPU (Ryzen 7 5800X) | 16 threads, ~150-250 GFLOPS realistic fp32 | concurrency, branchy/local rules; ~60-100x slower on FLOPs |
+| RAM | 31 GB (about 4x VRAM) | capacity; the only tier that can host exact recall at 1M+ |
+
+### 9.2 The mapping: partition organs by learning rule, not by hotness
+
+Every published CPU-GPU LLM hybrid places *the same gradient-trained organ* across devices: PowerInfer and IsoMoE place FFN experts by hotness, APEX offloads the KV cache, Dovetail drafts on CPU — all inference; ZeRO-Offload moves optimizer *state*, but the gradients still come from one global rule and the CPU step sits in the training loop. LOOM's mapping is different because its organs already differ by learning rule:
+
+| organ | learning rule | tier | why that tier |
+|---|---|---|---|
+| fast clock (per byte), working M0 + episodic M1 | gradient (BPTT) | GPU | needs autograd; hot state must sit where bandwidth is |
+| semantic M2, archival M3 consolidation | **local delta-rule** | CPU | no gradient ever crosses the device boundary; CPU never touches autograd |
+| exact patch index (hash: patch bytes -> position) | none (pure bookkeeping) | RAM + CPU | only RAM is big enough for exactness at 1M+ |
+| entropy segmentation + data pipeline | none | CPU | numpy/branchy; runs ahead of the GPU |
+
+### 9.3 The cadence coincidence — the part that makes it work
+
+The hierarchy's refresh ladder was designed for *capacity* reasons (§2.3). It serendipitously matches the *hardware capability* ladder:
+
+- GPU:CPU FLOP ratio is ~60-100x.
+- Level consolidation cadences are 16x, 256x, 4096x slower than the patch rate.
+
+Arithmetic at the 1B config (batch 8 x 1,024 tokens, ~20 bytes/patch, ~400 patches/step): consolidation is ~25 episodic + ~1.6 semantic events per step, about 5 GFLOP/step on CPU, against ~85 ms/step of GPU time and ~150+ GFLOPS of CPU capability. **Every non-gradient organ is feasible on the CPU by construction — the architecture rate-limits its own cold levels into the CPU's envelope.** The GPU never blocks on the CPU; the CPU is never idle (consolidation + index maintenance + entropy precompute + pipeline fill); and the exact index uses the one resource the other two tiers cannot offer: tens of gigabytes of capacity.
+
+The exact index is what RAM buys that VRAM never could: deterministic needle recall at 1M+ tokens (measured notebook recall was 0.945; the hash index makes exact repeats exact) at a size (~tens of GB at 100M-token scale) that only fits in system memory.
+
+### 9.4 What "maximum" means, honestly
+
+No architecture makes a 60-100x slower processor carry real training FLOPs; anything claiming that is selling overlap as compute. Maximum here means each tier is saturated in its comparative advantage: the GPU never leaves the critical path for 24 days; the CPU owns every non-gradient organ and is never starved or blocking; RAM hosts the organs (exact index, cold matrices) that define the model's recall ceiling. The honest expected CPU load is a few GFLOP/step — small by FLOPs, decisive by role.
+
+### 9.5 Novelty audit for the co-design
+
+| # | claim | nearest neighbor | verdict |
+|---|---|---|---|
+| 1 | CPU-GPU hybrid LLM execution | PowerInfer 2312.12456, APEX 2506.03296, Dovetail 2412.18934, IsoMoE 2611.27604, tensor scheduling 2607.10183 | all **inference-only**, all placing one gradient-trained organ by hotness; none partition by learning rule, none during training |
+| 2 | training-side CPU use | ZeRO-Offload/ZeRO-Infinity | state offload inside one gradient rule; CPU optimizer is gradient-dependent and sits in the loop; no local-learning organs |
+| 3 | local/backprop-free layers exist | Stochastic Layer-wise Learning 2505.05181; local proxies 2610.23145; FedFwd 2309.01150; heterogeneous SGD 2004.08771 | exist on homogeneous hardware as memory-efficiency methods; **nobody uses the learning rule as the device-partition key**, and nobody pairs it with a cadence ladder sized to the CPU envelope |
+| 4 | exact index in RAM | retrieval-augmented serving generally | RAG indices live outside the model; here the index is an *architectural organ* maintained by the same forward pass |
+
+**The surviving claim, stated once:** an LM whose organs are partitioned across GPU/CPU/RAM *by learning rule* — gradient organs on GPU, local delta-rule consolidation on CPU, exact recall in RAM — with each organ's update cadence chosen so the partition is feasible by construction rather than by scheduling.
+
+### 9.6 Falsifiable predictions (co-design)
+
+- **P6** consolidation never blocks the GPU: CPU work per step stays below GPU step time at all scales tested (measure: overlap profiler, CPU busy % vs GPU idle %).
+- **P7** the exact index lifts far-copy recall from the measured 0.945 to 1.000 for verbatim repeats, at RAM cost linear in context.
+- **P8** removing the CPU organs (running everything on GPU) does not improve step time by more than 5% — proving the partition is load-bearing for capacity, not hiding serialization.
