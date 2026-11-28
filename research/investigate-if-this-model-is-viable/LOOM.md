@@ -370,3 +370,45 @@ The exact fraction (component 5) is the four labs' own answer, priced at 20B tok
 
 **Measured:** every component's local behavior (table above), the four-lab ratios, the cost profile.
 **Not yet measured:** the assembled whole. The curve run in flight tests monotonicity on three configs; the ratio ablation tests the exact fraction; the GDN-2 upgrade and the z_p arm are built next. The architecture stands or falls on those three tables — this section is the assembly, not the verdict.
+
+## 14. External technical review — corrections adopted in place
+
+An external review of the cost claims found one architectural scaling error, one arithmetic discrepancy, and several labeling requirements. All are adopted; the wrong claims are corrected here rather than defended.
+
+### 14.1 The headline correction: exact layers are O(Nd), so the assembly is NOT constant-cost as built
+
+The exact layers attend ALL past tile summaries densely. Per query, that is O(N·d) with N = tiles so far — **linear in context**, not constant. The honest scaling law of v2 as implemented:
+
+> Fast path, memory levels, index lookups: constant per token. **Exact layers: linear in context (N/64 · d per query per exact layer).** At 1M tokens, N ≈ 16,000 summaries — the dense bank read is the dominant term.
+
+The production fix remains DSA-style top-k selection over the bank — but per the review, **fixed-size output does not imply constant-cost search; the selection operation itself must be benchmarked before the constant claim is restored.** Until that benchmark exists, LOOM's cost claim is: constant state, linear exact-layer reads. The e0/e2/e4/e8 sweep becomes the central experiment because it prices exactly this term.
+
+### 14.2 The memory claim, reworded
+
+"~100 MB constant at 1M" was wrong wording. The honest claim: **constant-size recurrent state and local KV, with linearly growing external memory** (bank + index, one bounded entry per tile).
+
+### 14.3 The arithmetic discrepancy, published exactly
+
+At the v2 scale (d=128, 64-byte keys, fp32 values + metadata ≈ 610 B/entry): **~16 MB per 1M byte-tokens → ~1.6 GB per 100M.** The earlier "tens of GB at 100M" was the 1B-config estimate (d_s=2048: ~13 GB/100M). Both are now stated with their configs; no more mixing.
+
+### 14.4 Byte-tokens vs conventional tokens — the reconciliation
+
+LOOM trains on BYTES. **20B byte-tokens ≈ 4–5B conventional BPE tokens** (~4.5 bytes/token English). The 1B plan's 20B-byte budget is therefore **Chinchilla-optimal for the 250M-active config in conventional-token terms** (250M × 20 = 5B) — a genuine reconciliation, and the reason byte-model comparisons must always be reported in bytes/s and bits-per-byte alongside any token figure.
+
+### 14.5 Further labeling requirements adopted
+
+- **Executed FLOPs, not "active params":** the v2 pool computes all 4 experts with masked weights — dense compute, sparse routing semantics. The "capacity without compute" claim applies to the sparse-dispatch production design only; every grid arm will report executed FLOPs.
+- **GaLore is optimizer-state only:** the 8 GB fit claim requires a measured peak-memory audit (weights + grads + activations + optimizer + buffers + CUDA overhead) at the target batch/seq.
+- **Workload labels on every throughput figure:** 0.17 ms/tok = single-stream, Python-bound decode (≈6k tok/s); 120k tok/s = batched prefill of the windowed decoder. Never presented as equivalent; batch aggregate vs per-sequence kept separate.
+- **The x36 1M result is the WINDOWED DECODER's**, not the full assembly's. The assembly's 1M curve is pending and will be reported as a separate row.
+- **The parity result (1.000 at 8x) is regular-structure completion** — a separate benchmark from exact recall and from semantic retrieval, labeled as such everywhere.
+- **Frontier comparisons carry methodology:** model version, hardware, context, batch, cache precision. The 890 MB vs 16 MB comparison is scale-mismatched until the full-assembly 1M run with matched recall measurement.
+
+### 14.6 Measurement queue adopted from the review
+
+1. **Full-assembly context benchmark** (A): 1k→1M (10M where hardware permits), mean/p50/p95 per byte, prefill and decode separately, TOTAL memory, GPU utilization.
+2. **Per-component cost table** (B): quality delta, ms/step, memory added, context-scaling class per organ — the running grid supplies most cells.
+3. **Memory-condition suite** (B/C): exact repetition; similar-but-nonidentical; unique-once; conflicting associations; repeated keys with different continuations; retrieval after interference — hierarchy vs single-matrix vs matched-size flat, **inside LOOM itself**.
+4. **Scaling ladder** (D): 2–8M (current) → 30–50M → 100–150M → 250M-active → 1B; measured FLOPs, bytes/s, peak VRAM, optimizer memory at each rung.
+5. **Tier measurement, not inference** (E): CPU utilization, consolidation time, queue depth and backlog, GPU waiting time, RAM bandwidth and random-access latency.
+6. **Paired seeds + matched budgets** on every claim above seed spread; quality per unit of ACTUAL compute and memory as the optimization target, not raw quality.
