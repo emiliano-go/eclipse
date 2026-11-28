@@ -1,0 +1,120 @@
+# LOOM — a byte model whose only long-range mechanism is memory
+
+_Designed 27/11/26 from this project's measurements and the 2024-2026 literature. Every organ carries its nearest published neighbor; one planned claim was killed by the audit and is recorded as dead, not hidden._
+
+## 0. The design brief
+
+1M-token context at **constant** cache and sub-quadratic compute; weights small **by construction**, not by post-hoc compression; trainable end to end on one 8 GB consumer GPU at 1B parameters in under a month.
+
+The one-sentence architecture:
+
+> **Global attention is removed entirely. The long-range pathway is a hierarchy of capacity-matched delta-rule memories, written once per entropy patch, read by an in-network coarse-to-fine descent. Local attention survives only as the finite-state fast path, which is exactly what our measurements say it is good for.**
+
+The novelty budget is spent on the long-range organ. The fast path is deliberately commodity, because §51 of the report measured that a bounded local attention is a finite-state machine — perfect generalization on regular structure (1.000 at 8× training length) — and §46 measured it is blind past its window (delta exactly 0.0000). So: local attention for the regular, memory for the arbitrary.
+
+## 1. Why not the obvious alternatives (each with its published failure)
+
+| design | published failure | source |
+|---|---|---|
+| dense attention at 1M | dilution: heads locate, softmax denominator destroys | 2607.01538 |
+| flat compressed memory (Infini-attention) | "retrieval accuracy drops with repeated memory compressions over long sequences" — measured at 16,384 | 2512.23862 |
+| attention over patches (BLT's global path) | quadratic in patch count; denominator over 50k patches at 1M | 2412.09871 + dilution argument |
+| selection softmax over blocks (NSA/MoBA family) | one denominator over all candidate blocks | 2502.11089, DeepSeek-V4 |
+| per-token recurrent state (Mamba/GDN hybrids) | 2–10× worse than SWA+sinks on NIAH/BABILong | 2608.28444 |
+
+The two failures this design answers directly: **dilution** (no denominator ever exceeds ~d keys) and **flat-memory degradation under repeated compression** (each level is refreshed at its own rate, and no level ever exceeds its capacity envelope).
+
+## 2. The organs
+
+### 2.1 Fast clock (per byte) — the finite-state machine
+Windowed local attention over the last W=128 bytes, 4 learned sinks in its own softmax, SwiGLU blocks. Runs once per byte. Its hidden state at each patch boundary is pooled (learned linear pool) into the patch summary z_p.
+
+### 2.2 Segmentation — the event clock
+Byte trigram entropy cuts patches (min 4, max 48 bytes; average ≈ 20). This is BLT's rule, reused as the *clock of the whole slow side*: nothing global runs except at these boundaries. At 1M tokens: ~50,000 information events, not 1,000,000.
+
+### 2.3 The memory hierarchy — the new organ
+Four delta-rule matrices M₀..M₃ at branching B=16 over patches:
+
+| level | name | updated per | writes at 1M | role |
+|---|---|---|---|---|
+| 0 | working | 1 patch | ~50k | recent associations; allowed to forget |
+| 1 | episodic | 16 patches | ~3.1k | mid-range associations |
+| 2 | semantic | 256 patches | ~195 | long-range associations |
+| 3 | archival | 4096 patches | ~12 | whole-context gist |
+
+**Capacity matching is the load-bearing idea.** A delta-rule matrix of width d_s holds O(d_s) associations with fidelity (fast-weight capacity). With d_s = 1024–2048, levels 1–3 never exceed their envelope at 1M tokens; level 0 is *designed* to forget (working memory). Flat compressed memories (Infini-attention, Elastic Memory) put all timescales in one matrix; the probing paper measured the result: degradation with every compression. Here no matrix is ever over-written past capacity — each timescale has its own store, refreshed at its own rate.
+
+**Write.** At each patch boundary the slow core writes (k_p, v_p) into ONE level, chosen by a small router on (patch entropy, patch length) — EntropyMoE's routing coordinate (2608.06398), applied to memory levels instead of FFN experts. Predictable text writes coarse; surprising text writes fine. Delta-rule update (read-before-write, Gated DeltaNet-2-style decoupled erase/write is a drop-in refinement):
+
+  M ← M + (v − M k) kᵀ / (‖k‖² + ε)
+
+**Read.** Per patch, a two-step cascade — never a softmax over history:
+1. query reads archival + semantic in parallel (two bounded associative reads);
+2. the semantic read's gate selects which episodic super-entry to refine from (one more bounded read); working level is always read.
+
+Step 2 is the in-network coarse-to-fine descent: retrieval cost is O(1) per level, denominators never exceed d_s keys, and no list of 50k summaries is ever scored at once. This is the structural answer to dilution — the mechanism MoBA/NSA implement with one big selection softmax, implemented here as a log-descent through capacity-matched matrices.
+
+### 2.4 Slow clock (per patch) — the capacity organ
+One shared-core stack (d_s = 2048) applied R(p) ∈ {1,2,4} times per patch, R chosen by entropy bucket: depth as a function of surprise, at patch granularity (token-granularity versions exist in MoD/TSA; patch-granularity loop depth is unclaimed). Per iteration: cascade read → block → write level. Its output is injected into the fast path's residual for every byte of the following patch (the interface BLT proved workable, replacing its global attention).
+
+### 2.5 What is deliberately absent
+No global attention anywhere. No growing KV store anywhere. No selection softmax over history. No post-hoc SVD/pruning/sharing — weights are the size the design makes them (§4); if one later wants them smaller still, that is orthogonal surgery, not part of the claim.
+
+## 3. Novelty audit — claim by claim, including the kill
+
+| # | claim | nearest neighbor | verdict |
+|---|---|---|---|
+| 1 | patch-level expert routing by entropy | **EntropyMoE 2608.06398** — "each dynamic patch serves as the basic unit of expert routing... router selects experts directly from patch entropy" | **DEAD.** Published 31/07/2026. Dropped; cited. |
+| 2 | local attention + compressed memory as the long-range path | **Infini-attention 2404.07143** | taken; the delta is items 3–5 |
+| 3 | capacity-matched multi-level memory with per-level refresh rates | **Hierarchical Hebbian Memory 2609.00358** — three banks (working/episodic/semantic), learned read/write routing, multi-bank beats single-bank 47.5% vs 24.2% — but vision, continual learning, Hebbian banks | the correspondence is real and cited; ours is delta-rule, patch-granularity levels inside an LM's forward pass, sized to fast-weight capacity |
+| 4 | entropy-triggered write events (memory schedule = segmentation) | BLT 2412.09871 (patching by entropy); Selective Memory 2603.15994 (write-time gating, external memory) | the clock is BLT's; the claim narrows to "the memory update schedule IS the segmentation" |
+| 5 | in-network coarse-to-fine cascade across levels | coarse-to-fine retrieval in RAG/agents (2012.02287, 2508.15305); multi-bank reads in 2609.00358 | the descent *inside* in-network associative matrices, replacing selection softmax, is the unpublished mechanism |
+| 6 | patch-granularity loop depth by surprise | MoD 2404.02258 / TSA 2605.05222 (token granularity); AdaPonderLM (token-wise iterations) | unclaimed at patch granularity |
+
+**What remains ours, stated once and narrowly:** *the composition* — a byte LM with no global attention, whose long-range organ is a capacity-matched delta-rule hierarchy written at entropy events and read by in-network cascade — answering two measured failures (flat-memory degradation, 2512.23862; dilution, 2607.01538).
+
+## 4. Intrinsic costs at the 1B configuration
+
+Fast path d_f=512 × 16 blocks; slow core d_s=2048, 12 shared blocks, R̄≈2; 4 memory levels; tied head.
+
+| quantity | value | why it is structural |
+|---|---|---|
+| weights | ≈ 0.7–1.0B | capacity lives in the slow core, which runs ~50k times at 1M, not 1M times |
+| active FLOPs/token | ≈ 160M | fast 100M + slow ~60M amortized over ~20 bytes/patch |
+| cache at 1M | ≈ 100 MB **constant** | window 8.4 MB + 4 matrices 67 MB + descent summaries ~25 MB |
+| decode | window-bound; global state updates once per patch | the slow side never runs per byte |
+| training (20B tokens) | ≈ 3.2e18 FLOPs ≈ **24 days** at our measured 15.5 TFLOPS (bf16+compile, 4.53× measured) | fits 8 GB with GaLore; under one month |
+
+## 5. Risks, stated before building
+
+1. **Associative recall precision < exact attention.** The cascade mitigates; R@1 vs NSA-style selection at 256k is the open empirical question. Falsifier: stage 2.
+2. **Our own evidence is small-scale:** the patch-rate memory win (−0.119/−0.157 paired seeds, Join A) was measured at 250 steps, 4k text. The hierarchy is untested.
+3. **Training is chunkwise BPTT over patches** with states carried across chunks — the Gated DeltaNet-2 WY recipe transfers, but the multi-level version needs care.
+4. **The spike harness failed** (all three candidates printed no JSON — far-copy at 4,300 tokens with per-branch T×T masks and Python-loop selection). Stage 0 is fixing it; the unresolved spike question *is* LOOM's first experiment.
+5. Pooling/unpooling interface adds hyperparameters — BLT shows it is workable, not free.
+
+## 6. Falsifiable predictions
+
+- **P1** flat memory's far_delta decays with distance; the 4-level hierarchy holds it (answers 2512.23862's measured degradation).
+- **P2** cascade reads beat a selection softmax at equal read budget, at ≥64k (answers dilution).
+- **P3** patch-rate writes beat fixed-stride writes at equal update count (extends our measured 0.126-nat patch win and Join A).
+- **P4** entropy write-level routing beats uniform level choice at equal FLOPs.
+- **P5** memory-only (no global branches) is within 0.03 nats of the NSA-style triad at ~half its per-token cost — the spike's unresolved question.
+
+## 7. Verification stages, cheapest falsifier first
+
+- **S0 — fix the harness, rerun the 3-way** (window+memory minimal vs fixed-chunk triad vs patch triad) locally, no timebox. Answers P5's precondition.
+- **S1 — flat vs 2-level vs 4-level** at 4k / 16k / 64k distances → P1.
+- **S2 — cascade vs selection softmax** at equal budget → P2.
+- **S3 — full LOOM at 250 steps, paired seeds**, against the window baseline and the PSAM triad → P5.
+- **S4 — 1B cost accounting and the 24-day training decision** (bf16+compile + GaLore, both measured/published on this exact GPU).
+
+Each stage's negative result is recorded, per this report's standing rule: untested is never written as failed, and failed is never dropped.
+
+## 8. Position in one line each
+
+- vs **BLT**: same clock; its global attention over patches replaced by the memory hierarchy.
+- vs **Infini-attention**: same "local + compressed memory" skeleton; flat memory replaced by capacity-matched levels with cascade reads — the fix its own probing paper calls for.
+- vs **Elastic Memory/Titans**: those compress a signal into one state; LOOM routes information into a hierarchy by entropy, and never lets a matrix exceed its fast-weight capacity.
+- vs **NSA/DeepSeek-V4**: no selection softmax at all; descent replaces selection.
+- vs **EntropyMoE**: it routes FFN experts by patch entropy; LOOM routes *memory levels* — and cites it as the source of the coordinate.
