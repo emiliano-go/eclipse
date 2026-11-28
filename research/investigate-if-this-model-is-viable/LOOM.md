@@ -635,3 +635,36 @@ with two design laws directly applicable: **insertion density** (retrieval every
 ### 22.4 One methodological adoption with teeth
 
 2610.26830 Appendix A.3: "independently measured layer effects need not add to a total model effect — they are neither disjoint contributions nor normalized shares." Our factorial interaction is computed per task, but no marginal is interpreted as a share, and the index arm's noise dominates any interaction computed from it — bootstrap CIs before any interaction claim.
+
+## 23. Agent 3: what delta-rule states are actually FOR — we scored them on the two jobs they cannot do
+
+The levels measured ~0 because they were evaluated on whole-stream CE and verbatim long-range recall — the two jobs the literature says states do not do. Four measured jobs, none of them "retrieve a 4K-distant tile":
+
+| job | benchmark | the state's measured result |
+|---|---|---|
+| in-context associative binding | MQAR (Zoology 2312.04927; DeltaNet 2406.06484: perfect at 64 pairs, d=512) | delta > Mamba/GLA; Kimi Linear section 5.1: Mamba2 (no delta rule) FAILS all synthetic tasks |
+| state tracking (parity/stack) | Stack, parity, group products (2411.12537, 2404.08819) | delta's negative eigenvalues are the mechanism; SSMs and positive-eigenvalue LRNNs provably cannot |
+| **overwrite / re-binding** | S-NIAH-1 vs 2/3 (2412.06464, 2605.22791) | **the delta rule's defining act — the one job an exact index structurally cannot do** (an index can only return what was stored; a state can bind a key to a NEW value) |
+| register / distributional state ("how", not "what") | split-prefill + state-swap knockouts (2609.04434) | dropping KV collapses exact retrieval but **language and persona survive at 70-80% on recurrence alone**; KV-only drops to ~1% language accuracy |
+
+**Why the levels read ~0 on ordinary text — two published explanations:** (a) AR hits are only **1.7% of held-out tokens** (2611.32969) — standard LM training gives almost no gradient to recall; capacity exists but is never elicited; (b) AR-hit distances in real text follow a power law with most hits within ~100 tokens — inside our 128-byte window. And the capacity law: **retrievable associations ≈ S/32** (S = state size) — matching our measured O(d)-per-level with S = d².
+
+### 23.1 The levels' earn-or-leave experiment (pre-registered)
+
+**Masked MQAR, two arms, byte-level, on our existing harness:**
+- **Arm A (overwrite)**: the same key re-bound to a different value mid-stream; queries after the re-binding. The index structurally cannot do this.
+- **Arm B (degraded cue)**: the query cue is a corrupted/partial copy of the key (1-2 bytes changed) — no 64-byte tile matches, no window sees the pair.
+- Distances 64-1024 bytes; 4/8/16/32 pairs per stream (under the S/32 capacity); arms window-only | +levels | +index | +bank | +levels+index, matched params/FLOPs.
+- **Metric: CE on QUERY BYTES ONLY** — the 1.7% signal-slice fix; whole-stream CE cannot see the effect (and our +0.0118 repeat delta already hinted the signal lives in a thin slice).
+- **Falsifiers pre-registered**: the levels must beat window-only AND window+index on Arm B at 128-512, and beat a no-forget linear state on Arm A. If neither holds, they are removed — a clean, citable negative.
+
+### 23.2 The e-sweep's non-monotone result (grid, just measured)
+
+| exact layers (of 8) | far-delta (no curriculum) | val CE |
+|---|---|---|
+| 0 | -0.0080 | 1.0164 |
+| 4 (e2) | **+0.0124** | 1.1017 |
+| 2 (e4) | +0.0039 | 1.0435 |
+| 1 (e8) | training | — |
+
+Spontaneous bank transfer requires HEAVY bank usage — half the stack — and declines with fewer exact layers. Consistent with 2606.15378's convergence caveat and with the insertion-density law pointing the other way for TRAINED retrieval (RETRO: every-3rd beats all-layers) — the untrained-transfer regime and the trained-retrieval regime prefer different densities, which the five-arm + curriculum arms will separate.
