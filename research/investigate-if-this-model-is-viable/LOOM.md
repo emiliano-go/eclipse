@@ -1313,3 +1313,52 @@ This also explains our memory-organ result (0.001 nats) without blaming the desi
 **The 0.001-nat result was the predicted outcome, not a design failure.** RETRO (2112.04426) proves memory CAN substitute for parameters (25x fewer params matching GPT-3) — but with a 2T-token datastore (~1000x the training tokens). Our 10MB has no headroom for memory organs to exploit.
 
 **Memory organs should be re-tested AFTER scaling the data.** Once the model has 3GB of text, the organs have room to earn their place. The close-range positive (+0.0121) proves the mechanism; the data scaling gives it room to matter.
+
+## 42. Self-improvement and the sleep cycle: the integration path (research in progress)
+
+### 42.1 Why the architecture is compatible with self-improvement
+
+The sleep cycle already has the two phases the self-improvement literature requires:
+- **NREM consolidation** = the model replays its own bank content into its delta state (Knowledge Seeding) — this is the "learn from your own experience" half
+- **REM dreaming** = the model generates perturbed bank entries and fine-tunes on the selected ones — this is the "generate your own training data" half
+
+What's missing for full self-improvement:
+1. **Self-evaluation**: the model needs to know when it's wrong (our PC loss provides a surprise signal; SEAL uses a reward model; GUARD uses regret guidance)
+2. **Recursive compounding**: each sleep cycle should make the next wake phase better, not just maintain quality
+3. **The forgetting guard**: model collapse (2404.05090) is the known failure mode of self-training loops
+
+### 42.2 The papers found so far (agent still completing)
+
+| mechanism | paper | the measured result |
+|---|---|---|
+| **SEAL: self-adapting LLMs** | 2506.10943 | the model generates its own finetuning data and updates its weights (self-edits with ReST) |
+| **Recursive self-editing** | 2611.29513 | the model writes its own weight edits (not gradient descent) |
+| **GUARD: regret guidance** | 2611.23476 | stabilizes recursive self-improvement against the self-edit backfire problem |
+| **Model collapse** | 2404.05090 | the statistical analysis of why training on self-generated data degrades quality |
+| **Self-rewarding** | 2502.08922 | internal reward models (LLM-as-a-Judge) generate training signals |
+| **West-of-N** | 2401.12086 | synthetic preference data improves reward models |
+
+### 42.3 The design sketch for LOOM's self-improvement loop
+
+```
+WAKE:
+  process new data → surprise gate stores what's surprising
+  PC loss grades the bank on carrying information forward
+  
+SLEEP (existing):
+  NREM: consolidate bank → delta state (Knowledge Seeding)
+  REM: generate perturbed dreams → score by gradient importance → 
+       fine-tune on top-k
+  
+SELF-IMPROVE (new):
+  after REM, evaluate the model on held-out data
+  if the evaluation IMPROVED: keep the update (the self-edit worked)
+  if it DEGRADED: revert to the pre-sleep state (the forgetting guard)
+  
+COMPOUNDING:
+  each sleep cycle's successful updates accumulate
+  the model's surprise gate adapts its threshold from the cycle's results
+  the dreaming noise scale adapts from what worked last time
+```
+
+The self-evaluation signal is already in our architecture: the **predictive-coding loss** (2604.03263) measures how well the bank carries information forward. If the PC loss decreases after a sleep cycle, the self-edit helped. If it increases, revert.
