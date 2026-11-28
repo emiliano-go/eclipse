@@ -711,3 +711,61 @@ Three architecture notes from a parallel training line, each with a measured res
 ### 25.4 Also noted: Engram (a parametric n-gram table)
 
 Their Engram is a **parametric** hash table (3.15M parameters, orders 2/3/4, 2^18 buckets at 4 dims each) summed into the residual — **23% of their model's parameters** and pure memory. Our rolling index is **episodic** (per-stream snapshots, no learned parameters in the table itself). These are complementary approaches to the same problem: theirs stores what the corpus repeats, ours stores what this stream repeats. A combined design (parametric n-gram prior + episodic index) is the unclaimed join.
+
+## 26. Brain-inspired memory: sparse representation, energy-scarcity triage, and tool offloading
+
+The user's insight: the brain does not try to remember everything. It uses sparse representation with contextual energy scarcity, and it offloads what it can to the environment (writing, other people, tools). Three papers give this principle mathematical teeth.
+
+### 26.1 The rate-distortion view: what to keep IS the architecture's memory question
+
+Colaco & Lahjouji (2607.08032) unify all memory compaction — KV eviction, prompt pruning, state bounding, agent memory consolidation — as **one rate-distortion decision**: what context-derived information to retain, at what fidelity, under a resource budget, to preserve downstream task utility. Their cross-stack survey finds two universals:
+
+- **The signal that decides what to keep is attention magnitude or recency, and it fails in the same way everywhere**: it discards, before the query is known and with no way to undo it, information the query later needs.
+- **Repeated compaction (what agents actually do) is almost never measured**; no benchmark holds one budget axis across all layers at once.
+
+This is the formal version of our reviewer's "measure retrievable, not written" principle, and it exposes the shared flaw in every compaction method including ours: **the write decision is made before the read demand is known.**
+
+### 26.2 CLS theory: LOOM already mirrors the brain's dual system, but the sparse half is missing
+
+Fontaine & Alexandre (2509.01987) — the Complementary Learning Systems finding our architecture already echoes:
+
+| system | representation | role | LOOM equivalent |
+|---|---|---|---|
+| neocortex (slow) | dense, overlapping | semantic patterns from many examples | the model's weights |
+| hippocampus (fast) | **sparse, pattern-separated** | episodic specifics from few examples | the bank + index |
+
+The critical finding: a dense neocortex model CAN recall individual examples — but only a limited number, and it overfits; with many examples it generalizes and **loses recall**. **This is our O(d) capacity result derived independently from neuroscience.** The brain's solution is sparse, pattern-separated coding in the hippocampus, which decorrelates memories and prevents interference.
+
+**The gap in LOOM**: our delta-rule matrices are DENSE — every entry participates in every update, so memories interfere at O(d) capacity. Sparse coding (only k of d dims active per write, pattern-separated keys) would decorrelate and extend capacity toward O(d²/k) — the biological solution to the exact problem our capacity suite measured.
+
+### 26.3 SleepGate: forgetting is a learned skill, not a decay
+
+Xie (2603.14517) — a 4-layer 793K transformer with a biologically inspired sleep cycle over the KV cache achieves **99.5% retrieval at interference depth 5 and 97.0% at depth 10**, while all five baselines (including full KV cache and sliding window) stay **below 18%**. The three mechanisms:
+
+1. **Conflict-aware temporal tagging** — detect when new entries supersede old ones
+2. **A learned forgetting gate** — selectively evict stale entries (not uniform decay)
+3. **Consolidation** — merge survivors into compact summaries
+
+The theoretical result: SleepGate reduces the interference horizon from **O(n) to O(log n)**. The biological inspiration is sleep-dependent synaptic downscaling, selective replay, and targeted forgetting — the brain's energy-scarcity mechanism.
+
+**This is the overwrite/re-binding job our delta levels were supposed to do** — and SleepGate shows it works with a learned gate, not a fixed decay schedule.
+
+### 26.4 The design principles this yields for LOOM
+
+| principle | brain mechanism | LOOM implementation |
+|---|---|---|
+| **sparse representation** | hippocampal pattern separation | sparse keys: only k of d dims active per write, reducing interference at the capacity wall |
+| **energy-scarcity triage** | synaptic downscaling (sleep), salience gating | a **learned write gate** — not a fixed cadence — that decides what deserves a memory write; high-surprise or high-loss content writes, predictable content does not |
+| **tool offloading** | writing, environment, other people | the exact index IS a tool — it stores deterministically without learning; anything recomputable or externally retrievable (SHAs, file contents) never enters the memory at all |
+| **forgetting as a skill** | sleep-cycle consolidation, targeted forgetting | the levels' erase gates (GDN-2) should be TRAINED on a conflict task, not just initialized — SleepGate shows the learned version works |
+
+### 26.5 The unclaimed join
+
+Nobody has combined:
+1. **sparse pattern-separated writes** (the hippocampus's O(d²/k) capacity trick)
+2. **energy-scarcity write gating** (write only what is surprising — the salience-gated promotion the reviewer proposed in §15.2)
+3. **tool offloading** (don't store what a deterministic lookup can reconstruct)
+
+into one language-model memory architecture. LOOM's organs are all present — the missing piece is the **salience gate** (a one-sigmoid decision: is this tile worth filing?) and the **sparse key projection** (top-k the key vector before the delta write, pattern-separating memories).
+
+Both are single-line changes to the slow path. The salience gate replaces the fixed cadence; the sparse projection extends capacity. Neither has a published ablation in a byte-level LM.
