@@ -865,3 +865,54 @@ The current LOOM writes every tile to the bank at a fixed cadence. The brain-ins
 The sparse-keys change (top-k projection before the delta write) addresses the O(d) capacity wall independently: sparse patterns decorrelate, extending capacity toward the biological regime.
 
 **Both changes are one-line modifications to the slow path**: (1) a surprise gate on the bank write, (2) a sparse projection on the delta key. Neither has been measured in a byte-level LM. The v5 graft procedure provides the correct training protocol for both.
+
+## 29. The brain-inspired memory theory, tested on CPU
+
+### 29.1 H1 CONFIRMED — the surprise gate doubles retrieval while cutting writes 75%
+
+| write policy | surprising-tile recall | writes | energy saved |
+|---|---|---|---|
+| always write (current LOOM) | 0.188 | 256 | 0% |
+| **surprise-gated** | **0.406** | **64** | **75%** |
+| never write | 0.0 | 0 | 100% |
+
+Stream: 64 surprising (unique random) + 192 predictable (drawn from pool of 8), d=128, 64 distractors.
+
+**The mechanism is capacity, not just energy.** Always-write stores 256 associations into a delta-rule that holds O(d) ≈ 50 retrievable — everything degrades. The surprise gate stores only the 64 that matter, staying within capacity, so retrieval doubles. **The energy-scarcity principle IS the capacity solution: writing less means remembering more.** This is the brain's strategy measured directly: skip what you already know, store only what surprises you, and the memory stays sharp because it is not overfull.
+
+### 29.2 H2 REFUTED at this scale — sparse keys do not extend capacity
+
+| sparsity (k/d) | recall at n=256 |
+|---|---|
+| 1.0 (dense) | 0.078 |
+| 0.5 | 0.070 |
+| 0.25 | 0.082 |
+| 0.125 | 0.074 |
+| 0.0625 | 0.078 |
+
+All sparsity levels give the same recall within noise. **Top-k projection does NOT move the O(d) capacity wall** in a single-level delta-rule. The brain's pattern separation works because the dentate gyrus EXPANDS dimensionality (~100x from entorhinal cortex), not because it sparsifies existing dims. Simply zeroing dimensions does not decorrelate keys — the surviving dims dominate and similarity may increase.
+
+**Design correction**: sparse keys are deprioritized. The capacity fix is either the surprise gate (keep n within O(d)) or dimensional expansion (a random projection to higher-d before the write — which is the dentate gyrus's actual mechanism and a different experiment).
+
+### 29.3 H3: the surprise gate delivers the full benefit alone
+
+| gate | sparsity | recall | quality-per-write |
+|---|---|---|---|
+| always | 1.0 | 0.203 | 0.00079 |
+| **surprise** | **1.0** | **0.484** | **0.00757** |
+| surprise | 0.125 | 0.438 | 0.00684 |
+
+The surprise gate at dense keys gives 10x quality-per-write over always-write. Sparse keys add nothing on top (slightly worse, within noise). **The gate is the change; the keys stay dense.**
+
+### 29.4 The one-line implementation for LOOM
+
+The model already computes CE on every tile. The surprise gate is:
+
+```python
+# at tile close, before writing to the bank:
+tile_ce = ce(logits_for_this_tile, tile_bytes)
+if tile_ce > threshold:
+    bank.append(tile_summary)   # store only what surprised the model
+```
+
+Predictable tiles (boilerplate, repeated structures) cost zero memory. Surprising tiles (names, novel facts, first occurrences) get the memory budget. The threshold is the single learned parameter — or it can be set from the running CE distribution (store the top-quartile tiles, skip the bottom 75%).
