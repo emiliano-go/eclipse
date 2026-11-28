@@ -916,3 +916,49 @@ if tile_ce > threshold:
 ```
 
 Predictable tiles (boilerplate, repeated structures) cost zero memory. Surprising tiles (names, novel facts, first occurrences) get the memory budget. The threshold is the single learned parameter — or it can be set from the running CE distribution (store the top-quartile tiles, skip the bottom 75%).
+
+## 30. Integration with Sleep/DRAM (Google Research, 2606.03979): the complete CLS loop
+
+### 30.1 LOOM provides what Sleep needs; Sleep provides what LOOM lacks
+
+The Google Sleep paper (Behrouz & Mirrokni, 2606.03979) defines **Knowledge Seeding** (distil a smaller self's memories into a larger network) and **Dreaming** (RL-generated synthetic rehearsal). The counterpoint (2604.27707) says retrieval-only memory has a provable generalization ceiling: "vector stores/RAG/scratchpads do not implement memory: they implement lookup."
+
+**LOOM is Sleep's missing hippocampus.** Knowledge Seeding needs a "smaller self's memories" to distil from — LOOM's surprise-gated bank + verbatim index ARE those memories, filed by CE threshold, carrying exactly what surprised the model. Without the surprise gate, Sleep distils from raw text (no curation); with it, Sleep distils from an information-theoretically selected subset.
+
+**Sleep is LOOM's missing consolidation pass.** The bank is per-stream and episodic. Without the sleep loop, it accumulates but never generalizes into the weights — it stays a lookup, not a memory (the counterpoint's exact critique). Knowledge Seeding is the mechanism that moves episodic bank entries into the neocortex (the weights), turning what surprised the model today into what it knows tomorrow.
+
+### 30.2 The unified architecture
+
+```
+WAKE (online, per token):
+  fast clock   → window attention (128B, local, every byte)
+  tile close   → compute tile CE (the surprise signal, already available)
+  surprise     → if CE > threshold: write summary to bank (hippocampal encode)
+  exact        → index stores verbatim (deterministic tool, always writes)
+  working set  → delta levels update at their cadence (recency)
+  read         → exact layers attend the bank; index injects on 8-gram hits
+
+SLEEP (offline, periodic — the missing half):
+  replay       → iterate bank entries, newest-first (hippocampal replay order)
+  reconsolidate→ re-write retrieved entries into the delta state
+                  (the recency-refresh mechanism, measured: +0.259, halves
+                  per distractor batch — a scheduling tool, not a capacity fix)
+  consolidate  → distil recurring bank patterns into weights
+                  (Sleep's Knowledge Seeding at our scale)
+  downscale    → prune stale bank entries
+                  (SleepGate 2603.14517: 99.5% retrieval at depth 5)
+  reset       → compress or clear the bank; the weights now carry
+                 what the bank carried
+```
+
+### 30.3 What each measured result contributes
+
+| measured result | where it fits |
+|---|---|
+| surprise gate: 2.2x retrieval, 75% fewer writes (section 29.1) | wake-time encoding filter — what enters the hippocampal bank |
+| reconsolidation: +0.259, recency-shaped, halves per batch (agent test) | sleep-time rehearsal — refreshes what was read; a scheduling tool |
+| graft-then-align: -0.06 CE, levels/MoE auto-cut (section 27.1) | how organs are attached without base loss |
+| SleepGate: 99.5% at depth 5, learned forgetting (2603.14517) | sleep-time downscale — what gets pruned |
+| write-time gating: 100% vs 0% under distractors (2603.15994) | validates the surprise gate's write-side design |
+| the counterpoint's ceiling (2604.27707) | the reason the sleep loop is REQUIRED: without it, the bank is lookup, not memory |
+| LOOM's delta state is NOT retrieval-only | answers the counterpoint: the state updates during reading (not just retrieval), so it can generalize beyond similarity-based lookup |
