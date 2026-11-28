@@ -94,12 +94,16 @@ class FullSleepCycle:
             noise = torch.randn_like(z) * 0.1  # the random expert mixing
             dreams.append(z + noise)
 
-        # Score by importance: how far the current state is from each dream
+        # Score by importance: how poorly the current slow path stores and
+        # recalls each dream. WRITE first, then READ back — scoring a
+        # read from a fresh (zero) memory graded every dream identically
+        # (the old dead-signal bug).
         scores = []
         for dream in dreams:
             B = dream.shape[0]
             mems = self.model.slow.fresh_mems(B, dev, torch.float32)
-            read = self.model.slow.step(dream, mems, 0)
+            _ = self.model.slow.step(dream, mems, 0)   # write
+            read = self.model.slow.step(dream, mems, 0)  # read back
             scores.append(F.mse_loss(read, dream).item())
 
         # Select: top-k by importance + random for diversity
@@ -116,7 +120,12 @@ class FullSleepCycle:
             dream = dreams[i]
             B = dream.shape[0]
             mems = self.model.slow.fresh_mems(B, dev, torch.float32)
-            read = self.model.slow.step(dream, mems, i)
+            # write-then-read: the delta rule's second write of the same
+            # (k, v) is a near no-op, so this grades RECALL of a stored
+            # dream, not output-from-empty-memory (which had a dead
+            # gradient: it only taught the readout to echo the query).
+            _ = self.model.slow.step(dream, mems, i)     # write
+            read = self.model.slow.step(dream, mems, i)  # read back
             loss = F.mse_loss(read, dream)
             opt.zero_grad()
             loss.backward(retain_graph=True)
@@ -137,6 +146,8 @@ class FullSleepCycle:
             mask[recent] = True
             persistent_index.table[~mask] = 0
             persistent_index.seen[~mask] = 0
+            if hasattr(persistent_index, 'fp'):
+                persistent_index.fp[~mask] = -1
             return {"pruned": int((~mask).sum().item()), "kept": n_keep}
         return None
 

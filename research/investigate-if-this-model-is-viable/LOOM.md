@@ -1513,3 +1513,41 @@ Harness effects are **LARGEST for weak models under tight context** and ~ZERO fo
 3. **BPB verifier + optional execution oracle** — already built (loom/bpb.py)
 4. **Three-pass role orchestration**: compress → act → correct, on the same frozen model — **NEW, near-zero cost at 3M**
 5. **Free-form byte reasoning; constrain only the final answer** — the opposite of what most harnesses do
+
+## 46. The weights-shrink research: sharing is not a free lever at our scale
+
+### 46.1 The measured verdict (shrink1.py, RTX 3070, 300 steps, 2 seeds, matched shape d=128/6L)
+
+| arm | params | val CE (mean) |
+|---|---|---|
+| baseline (6 distinct blocks) | 1,608,192 (100%) | 2.5494 |
+| pure_shared (ALBERT control) | 296,640 (18%) | 2.8675 |
+| shared + rank-16 zero-init deltas | 337,600 (21%) | 2.9444 |
+
+- Sharing at matched shape costs **~0.39 nats** — not free.
+- Low-rank per-depth deltas are useless-to-harmful at 300-step budgets
+  (0.076 nats WORSE than pure sharing). "Cheap specialization" falsified
+  at this budget; nothing in the trajectory suggests it closes at convergence.
+- Corroboration: LoopTitan (2611.34821) — parameter revisit itself buys
+  ~nothing; gains come from shape, residual scale, compute. MeSH (2510.07739):
+  recursive models lag at matched compute unless loops carry memory state.
+
+### 46.2 Literature spine (verified IDs)
+
+Relaxed Recursive Transformers 2410.20672 (the shared-core+per-depth-LoRA
+recipe, on pretrained subword LLMs); MoEUT 2405.16039 (sharing only competes
+once per-layer params are compensated via MoE in attention AND FFN);
+LoopTitan 2611.34821; Block Recursive 2610.24998 (share contiguous blocks,
+not single layers); MeSH 2510.07739; MoL 2512.12880 (LoRA experts restore
+per-layer expressivity); Matryoshka LM Suites 2608.09703; ASLoRA 2412.10135;
+BitNet b1.58 Reloaded 2407.09527; Byte Patches vs BPE at 350M 2611.31790.
+
+### 46.3 What to actually do
+
+1. UNTESTED ARM B — width-compensated sharing: fewer unique blocks but
+   larger d at MATCHED TOTAL PARAMS (MoEUT's compensation without MoE;
+   LoopTitan says shape is where the gain lives). Highest-value follow-up.
+2. Ship-time shrink instead of train-time: Matryoshka nesting + 1.58-bit
+   QAT on one trained checkpoint — zero training-quality risk.
+3. Keep 1-in-4 exact layers and the shared MoE pool as-is: revisit neither
+   saves nor costs much once shape is fixed.

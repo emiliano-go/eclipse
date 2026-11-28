@@ -152,6 +152,8 @@ def main():
                               "ce_span": round(ce_close, 4)}), flush=True)
 
     torch.save({"model": model.state_dict(), "arm": "v6_full",
+                "index": {"table": pidx.table, "seen": pidx.seen,
+                          "fp": pidx.fp, "age": pidx.age, "tick": pidx.tick},
                 "gates": ck.get("gates", {}),
                 "steps": a.steps, "pc_weight": a.pc_weight},
                "/data/ornith-byte/loom8_v6.pt")

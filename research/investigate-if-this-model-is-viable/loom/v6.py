@@ -44,21 +44,32 @@ class PersistentIndex:
         self.device = device
         self.table = torch.zeros(self.size, d, device=device)
         self.seen = torch.zeros(self.size, 1, device=device)
+        # fingerprint of the key that last wrote each slot (-1 = empty);
+        # a retrieve only counts if the fingerprint matches, so two
+        # 8-grams colliding on the same slot cannot read each other.
+        self.fp = torch.full((self.size,), -1, dtype=torch.long, device=device)
         self.age = torch.zeros(self.size, dtype=torch.long, device=device)
         self.tick = 0
 
     def store(self, keys, snapshots):
-        """keys: (n,) int64; snapshots: (n, d) — scatter into the table."""
+        """keys: (n,) int64; snapshots: (n, d) — scatter, latest-wins."""
         idx = keys % self.size
         self.table[idx] = snapshots.detach()
         self.seen[idx] = 1.0
+        self.fp[idx] = keys
         self.age[idx] = self.tick
         self.tick += 1
 
     def retrieve(self, keys):
-        """keys: (n,) -> (values (n,d), seen (n,1))."""
+        """keys: (n,) -> (values (n,d), hit (n,1)).
+
+        hit is 1 only when the slot was written by THIS key (fingerprint
+        match); a slot overwritten by a different colliding 8-gram reads as
+        empty rather than returning the wrong snapshot.
+        """
         idx = keys % self.size
-        return self.table[idx], self.seen[idx]
+        hit = (self.seen[idx].squeeze(-1) > 0) & (self.fp[idx] == keys)
+        return self.table[idx], hit.float().unsqueeze(-1)
 
 
 def sample_far_distances(rng, n, d_min=64, d_max=8192, far_min=2048, far_frac=0.35):
@@ -84,13 +95,19 @@ class Loom6(Loom5):
         self.pc_head = nn.Linear(self.d, self.d, bias=False)
 
     def pack_keys(self, ids):
-        """(B,T) -> (B,T) int64: trailing 8-gram base-256."""
+        """(B,T) -> (B,T) int64: trailing 8-gram, base-261 over (id+1).
+
+        The vocab has 260 symbols (raw bytes + EOT etc.), so plain base-256
+        folding is non-injective (ids >= 256 alias). Folding (id+1) in base
+        261 keeps distinct 8-grams distinct up to int64 wraparound; the
+        stored fingerprint then rejects the ~0 remaining collisions.
+        """
         B, T = ids.shape
         keys = torch.zeros(B, T, dtype=torch.int64, device=ids.device)
         for k in range(8):
             shifted = torch.zeros_like(ids)
             shifted[:, k:] = ids[:, :T - k] if k > 0 else ids
-            keys = keys * 256 + shifted
+            keys = keys * 261 + (shifted + 1)
         return keys
 
     def forward(self, ids, ids_cpu=None, ent=None, persistent_index=None):

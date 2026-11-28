@@ -21,14 +21,14 @@ from byte_agent.shards import TargetDataset  # noqa: E402
 dev = "cuda"
 
 
-def compute_bpb(model, va, n_docs=8, tail=1024):
+def compute_bpb(model, va, n_docs=8, tail=1024, persistent_index=None):
     """Bits per byte over the first n_docs val documents."""
     total_bits, total_bytes = 0.0, 0
     per_doc = []
     with torch.no_grad():
         for i in range(n_docs):
             ids = torch.as_tensor(va[i][0])[None].to(dev)
-            out = model(ids, ids_cpu=ids.cpu())
+            out = model(ids, ids_cpu=ids.cpu(), persistent_index=persistent_index)
             lg = out[0] if isinstance(out, tuple) else out
             # CE on the last `tail` positions
             T = ids.shape[1]
@@ -86,7 +86,22 @@ def main():
             if name in model.gates.names:
                 model.gates.open_(name, value=val)
 
-    bpb, ce, per_doc = compute_bpb(model, va, a.n_docs, a.tail)
+    # Reconstruct the serving configuration: v6's index is an external
+    # object, so a v6 evaluation without it does NOT measure the full
+    # system (the checkpoint stores the index state alongside the weights).
+    pidx = None
+    if a.model_type == "v6" and "index" in ck:
+        from v6 import PersistentIndex
+        pidx = PersistentIndex(table_bits=18, d=128, device=dev)
+        ix = ck["index"]
+        pidx.table = ix["table"].to(dev)
+        pidx.seen = ix["seen"].to(dev)
+        pidx.fp = ix["fp"].to(dev)
+        pidx.age = ix["age"].to(dev)
+        pidx.tick = int(ix.get("tick", 0))
+
+    bpb, ce, per_doc = compute_bpb(model, va, a.n_docs, a.tail,
+                                   persistent_index=pidx)
     result = {"stage": "bpb", "bpb": round(bpb, 4), "ce": round(ce, 4),
               "docs": a.n_docs, "total_bytes": a.n_docs * a.tail}
     print(json.dumps(result))
