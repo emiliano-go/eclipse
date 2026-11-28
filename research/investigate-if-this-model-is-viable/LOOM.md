@@ -962,3 +962,33 @@ SLEEP (offline, periodic — the missing half):
 | write-time gating: 100% vs 0% under distractors (2603.15994) | validates the surprise gate's write-side design |
 | the counterpoint's ceiling (2604.27707) | the reason the sleep loop is REQUIRED: without it, the bank is lookup, not memory |
 | LOOM's delta state is NOT retrieval-only | answers the counterpoint: the state updates during reading (not just retrieval), so it can generalize beyond similarity-based lookup |
+
+### 30.4 The testing effect, tested: does NOT exist as a separate mechanism
+
+The second brain-mechanism test (agent) ran the two-level bank + delta-rule experiment:
+
+| condition | recall after 64 more distractors |
+|---|---|
+| A: bank-retrieve + rewrite | 0.6226 |
+| B: rewrite only (no retrieval) | **0.6226 — bit-identical to A** |
+| C: untouched | 0.3530 |
+
+**A and B are exactly equal** (max per-pair diff 0.0 across 32 pairs × 5 seeds). The reason is structural: bank lookup with the exact key returns the stored value, so `delta_write(M, key, retrieved)` is the same arithmetic as the restudy write. **Retrieval adds zero information when the bank is exact.**
+
+**The gain is re-consolidation (the refresh), not testing.** After the manipulation, the rewritten pairs sit at 0.979 vs untouched at 0.601 — they simply start the next interference round from a far better state. Any spacing/refresh mechanism gets the same benefit without the retrieval step.
+
+**The boundary where retrieval matters**: when the bank lookup is LOSSY (noisy query), the rewrite writes the WRONG value into the state. At noise sigma=8, the rewritten group scores **0.234 — BELOW the untouched group's 0.353**. A noisy test actively harms.
+
+**Design consequence**: the sleep loop's "reconsolidate" step should be a **periodic rewrite of bank-supported pairs into the state** — no retrieval step needed, because the bank stores the exact values. The retrieval only matters when it is lossy, and then it hurts. The consolidation step is a pure replay/refresh, not a "testing effect."
+
+### 30.5 Forgetting as optimization: three HIGH-transfer mechanisms
+
+| mechanism | evidence | transfer | the design change |
+|---|---|---|---|
+| **read strengthens** | 1602.07032 (fitted form + phase transition on MTurk); 2608.17530 (SuperMemo-2 in continual pretraining, 5-37pp recovered) | **HIGH** | one line: `entry.read_count += 1` on each bank read; sleep prunes by score |
+| **reconsolidation** | 2609.16053 REALM (75.97% LoCoMo; ablation confirms it is the gain); 1901.02270 (lability schedule) | **HIGH** | re-summarize the bank entry on retrieval; our own test confirms (+0.259) |
+| **context-tagged retrieval** | 2609.37791 (context-modulated retrieval beats context-free, matches fMRI); 2605.10970 (context-gate reshapes the landscape, exponential separation) | **HIGH** | gate the delta read key by a context vector |
+
+Medium: Ebbinghaus decay (negative result — 2604.11508 fits exponential to 0.1-0.8% of samples; test decay-as-policy not law); retroactive interference as compression. Low: retrieval-induced forgetting (never ablated as pure suppression).
+
+The 90%-in-24h claim corrected: the forgetting curve is power-law (fast early drop, long tail), not exponential.
