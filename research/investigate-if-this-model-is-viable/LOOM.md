@@ -310,3 +310,28 @@ DeepSeek's own numbers give the target: **890 B/token, growing linearly at 1M = 
 5. **Dense warm-up before cadence writes** (V3.2/V4 recipe) — prime the levels before the hierarchy takes over.
 
 The 1:0 row remains in the experiment because it is genuinely unmeasured — but the design now carries a small exact path as its default, and the burden of proof is on the hierarchy to shrink it, not delete it.
+
+### 12.6 GLM line (GLM-4.5 2508.06471; GLM-5 2602.15763; 5.2/5.3-Flash/5.4 blogs — vendor self-report; hybrid cache 2609.15030)
+
+**VERDICT: (a) zero-global CONTRADICTS — the most severe evidence of the four. (b) pretrain-then-convert SUPPORTS — three cheap precedents.**
+
+- **A fourth lab lands on 1-in-4:** GLM-5.3-Flash = 34 KDA + 11 DSA layers = **3.09:1** (config-verified). Kimi 3:1, Qwen 3:1, GLM 3.09:1, DeepSeek keeps global reads throughout.
+- **The most brutal number of the entire research program:** SWA interleave 1:1 with a 4,096-token window, untrained → RULER@128K **75.28 → 6.51 (−91%)**; with **190B tokens** of continual training still **−30.35 RULER@128K**. A 128-byte window is ~32x smaller than the window that collapsed.
+- Their best linear conversion (SimpleGDN: Q/K/V weight remap, zero new parameters) still loses **−8.25 RULER@128K / −7.33 RepoQA@128K** — with 50% of layers still full attention. Their verdict: all such conversions "incur an inherent accuracy gap on fine-grained retrieval."
+- **The insurance policy, priced:** DSA (top-2048 global selection) is "lossless by construction — token-level sparsity without discarding any long-range dependencies", applied to ALL 78 layers, parity in **20B tokens** (vs 943.7B from scratch). If any global path is kept, this is the cheapest one.
+- **Loop conversion works because it ADDS capacity** (28 layers × 2 = +36% depth, +11.3 AIME25 at +10% compute) — it is not evidence for capacity-reducing conversion.
+- **Conversion alignment warning:** SimpleGDN works because token-level Q/K/V shapes map 1:1. A byte-level target shares none of that with a token-level pretrained model — from-scratch for byte-level, or loop-style capacity-adding only.
+- **KV, not FLOPs, is the binding constraint** (GLM-5.2 states it explicitly) — the strongest argument for a recurrent design: zero-KV beats top-2048-plus-full-cache on the axis that actually limits 1M serving.
+
+### 12.7 The complete convergence, and what the breakthrough must now be
+
+| lab | exact fraction | zero-global shipped | pure-linear measured | conversion precedent |
+|---|---|---|---|---|
+| Kimi | 3:1 + trailing global | never | S-NIAH-2 100→30.6 | — |
+| DeepSeek | global reads always | never | untested by them | dense→sparse 1T warm-up |
+| Qwen | exactly 3:1 | never | RULER 0.256 vs 0.423 | — |
+| GLM | **3.09:1** | never | SWA −91%; SimpleGDN −8.25 | DSA 20B to parity; loop +10% |
+
+**Every lab that could delete the exact path kept it. Four independent production lines converged on one in four.** The open cell is precisely ours: *no lab has run 1:0, and no lab has tested a multi-level memory hierarchy as the substitute.* Qwen's own ablation (hierarchy doubles recall vs single-path) is the only direct support; GLM's flat-state failures are the reason everyone keeps the exact layers.
+
+**The breakthrough, restated honestly:** not "zero global attention" — that is contradicted four times over. It is **minimal-global**: drive the exact fraction below 25% toward zero with (i) a GDN-2-gated multi-level hierarchy, (ii) an episodic exact index, and (iii) DSA-style selection on whatever exact layers remain — measured by the ratio ablation no lab has published. If the hierarchy can hold recall at 15:1 or beyond where flat states collapsed, that is a result none of the four labs has.
