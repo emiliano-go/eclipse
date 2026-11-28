@@ -668,3 +668,20 @@ The levels measured ~0 because they were evaluated on whole-stream CE and verbat
 | 1 (e8) | training | — |
 
 Spontaneous bank transfer requires HEAVY bank usage — half the stack — and declines with fewer exact layers. Consistent with 2606.15378's convergence caveat and with the insertion-density law pointing the other way for TRAINED retrieval (RETRO: every-3rd beats all-layers) — the untrained-transfer regime and the trained-retrieval regime prefer different densities, which the five-arm + curriculum arms will separate.
+
+## 24. The v2 grid, complete: all ten arms, one protocol
+
+| arm | organs | far-delta @4k | val CE | verdict |
+|---|---|---|---|---|
+| base | window only | **exactly 0.0000** | **0.7119** | the clean baseline; blindness signature confirmed |
+| mem4 | +levels | +0.0004 | 0.7228 | levels: no retrieval, small val cost — capacity confirmed |
+| mem4g | +GDN-2 gates | -0.0000 | 0.7361 | gates fix norms, not retrieval (prediction #2 confirmed) |
+| m4gi | +index (untrained pathway) | -0.0032 | 0.7367 | index present but never taught |
+| idx_only | +index+e4 (non-storing — vacuous) | 0.0 | 0.7400 | corrected in section 20: uninformative |
+| mem4g_e4 | +levels+gates+bank(2/8) | -0.0003 | 0.7319 | even every-step-exercised bank: no untrained transfer |
+| full_e0 | all, 0 exact | -0.0080 | 1.0164 | the 1:0 cell: nothing without bank layers |
+| full_e2 | all, 4/8 exact | **+0.0124** | 1.1017 | spontaneous transfer needs HEAVY bank usage |
+| full_e4 | all, 2/8 exact | +0.0039 | 1.0435 | declining |
+| full_e8 | all, 1/8 exact | **-0.0078** | 1.0055 | one exact layer: nothing |
+
+**Three laws from the complete grid:** (1) without curriculum, far-transfer is monotone in exact-layer count — the bank must read at half the stack to transfer at all; (2) every untrained memory organ costs val CE it has not earned (all full arms 1.01-1.10 vs base 0.71); (3) both organ-level capacity predictions held exactly at the model level. The five-arm curriculum run now launched answers the trained regime, where the published insertion-density law points the opposite way.
