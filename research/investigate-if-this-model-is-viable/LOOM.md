@@ -1126,3 +1126,29 @@ The grafted model (all five organs, val 0.5607) was retrained with planted repea
 ### 34.3 The inference path (decode.py's bottleneck)
 
 LMTraining's measured answer for generation: at batch 1 the KV cache buys 1.3x (prefix recompute is not the bottleneck; dispatch is), and **batching across prompts** buys 33x. Our decode.py has no batching; the production serving path needs batched generation with length bucketing.
+
+## 35. The neuroscience neighbor systems: astrocytes, sleep-time compute, and predictive coding
+
+### 35.1 The three HIGH-transfer findings
+
+| system | paper | the measured result | the LOOM change |
+|---|---|---|---|
+| **astrocytes** (slow per-synapse gain) | Kozachkov et al. 2311.08135: neuron-astrocyte nets are Dense Associative Memories with **supralinear memory scaling** — memories per neuron GROWS with N, beating all known biological dense-AM; RMAAT 2601.00426: astrocyte-LTP retention + linear STP attention, competitive on Long Range Arena with large savings | **a learned slow decay + write-protect scalar per bank slot** — the astrocyte is literally a per-slot gain that integrates a neighbourhood |
+| **idle-time consolidation** (default mode network) | Lee et al. 2605.26099: during "sleep" the model does N offline recurrent passes converting recent context into persistent fast weights, **then clears the KV cache** — wins on cellular automata, **multi-hop graph retrieval**, and math where plain transformers fail; more sleep N = bigger gains. Lin et al. 2504.13171: **5x less test-time compute** for same accuracy; +13-18% on stateful tasks | **our sleep loop has a published precedent that works on exactly the far-retrieval task we are failing** — idle passes writing the delta-rule state, then clearing the bank |
+| **predictive coding as training signal** | Xie 2604.03263: local predictive coding + sparse memory improves the **delayed-identifier diagnostic from 14.396 to 12.031** CE (a 158M model, stable at 4096 tokens); removing mHC raises loss 12.630 → 15.127 | **a k-step-ahead predictive loss on the bank's readout** — forces the bank to carry information forward; costs only an extra loss head |
+
+### 35.2 The three MEDIUM-transfer findings
+
+| system | paper | the mechanism |
+|---|---|---|
+| **neuromodulatory arousal** | 2512.13859: activity-dependent global gate **bypasses the spin-glass transition**, keeping high-overlap retrieval far beyond Hopfield critical capacity; "ghost" remnants appear | a single global scalar multiplying all memory writes — nearly free, raises capacity without touching weights |
+| **dendritic computation** | 2404.03708: dendritic ANNs beat standard ANNs with fewer trainable params, less overfitting; 2009.01269: a dendrite as thresholded linear units solves MNIST | grouped/gated per-branch nonlinearity before the sum — parameter-efficient but all evidence is vision |
+| **cerebellum** | 2110.11501: a cerebellar module sending temporal-feedback predictions to the cortex speeds learning **including a caption-generation task**; 2511.10261: expansion-layer plasticity matters | a small weight-tied expansion + sequence-predictor feeding error to the main model |
+
+### 35.3 The LOW-transfer finding
+
+**Gap junctions** (2401.08602): the only head-to-head AI test favours chemical (learned/plastic) synapses over electrical — fast weight-free coupling duplicates what the residual stream already does. A synchrony mechanism, not a storage mechanism.
+
+### 35.4 The recommended next experiment (cheapest first)
+
+**Add a k-step-ahead predictive loss on the summary-bank readout** (from the predictive-coding finding). This is a LOSS change, not an architecture change — one line in the training loop — and 2604.03263 already reports a gain on exactly the delayed-recall diagnostic we are failing. The bank must then carry information forward because it is graded on predicting k tiles ahead, not just the next byte.
