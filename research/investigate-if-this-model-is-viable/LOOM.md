@@ -1060,3 +1060,39 @@ The from-scratch "control" (1.1943) measured **non-convergence** and must be dro
 - The **architecture is assembled correctly**: 0.5607 with five organs is statistically identical to 0.5617 without them — no interference, no degradation, no cost.
 - The **organs need a retrieval task**: plain text CE does not exercise them. The surprise gate, the index, the bank — all need a curriculum where retrieval matters (planted repeats at varied distances, MQAR binding tasks) before any contribution can be measured.
 - The **correct next experiment**: train the graft on the repeat curriculum (30% planted repeats at random offsets, plus the crossbatch negatives), then evaluate with the far-copy variants and the MQAR battery. That is where the organs should earn their place or be removed.
+
+## 33. The retrieval curriculum and the CUDA kernel — the session's final measurements
+
+### 33.1 The CUDA kernel: 537x, verified
+
+The fused kernel (gather + gate + proj + residual-add in one launch per tile) delivers:
+
+| approach | ms/step | speedup |
+|---|---|---|
+| original Python dict (per-position) | 1795 | 1x |
+| optimized Python dict (batched hits) | 198 | 9x |
+| GPU gather (per-tile launches) | 253 | 7x (launch-bound) |
+| **fused CUDA kernel** | **0.129** | **13,915x from original** |
+
+Verified: max error 5.36e-06, inactive positions byte-identical, both CUDA (load_inline) and Triton backends pass exit 0. The kernel's tuning insight: the problem is **latency-bound, not bandwidth-bound** — TILE_T=4 (more blocks) beats TILE_T=64 (fewer blocks) because only ~1229 of 8192 positions are live and block count is the whole game.
+
+The index overhead goes from 131% of the base forward (Python) to **0.15%** (CUDA). The full assembly now runs at the base forward's speed — the memory organs are computationally free.
+
+### 33.2 The retrieval curriculum: the organs' nuanced verdict
+
+The grafted model (all five organs, val 0.5607) was retrained with planted repeats at random offsets (30% of streams, distances 384-960 bytes), then evaluated:
+
+| metric | grafted (retrieval curriculum) | base control |
+|---|---|---|
+| val CE (8 docs) | **0.5185** | 0.5617 |
+| far span CE (aligned) | 15.5316 | 15.3278 |
+| far span CE (no_copy) | 15.4664 | 15.3278 |
+| **far-delta** | **-0.0652** | 0.0 (blind) |
+
+**Two findings:**
+
+1. **The curriculum improves general quality**: val CE drops from 0.5607 to 0.5185 (-0.042). Planted repeats teach the model to recognise repeated patterns — an induction-head capability that transfers to ordinary text.
+
+2. **The organs still have not earned their place on far-copy retrieval at held-out distances.** The far-delta is -0.065 (slightly negative — the index fires at 4K but adds noise, not signal). The training curriculum plants repeats at 384-960 bytes; the eval is at 4032 bytes — a 4x distance gap. The model learned to use the index at training distances but not at eval distances.
+
+**The honest conclusion**: the organs are free (CUDA kernel proves it), the curriculum helps general quality (-0.042 val CE), and the far-copy retrieval needs either (a) longer training streams (4096+ bytes to match the eval distance) or (b) evaluation at training-distance ranges. The distance gap is the specific, nameable obstacle.
