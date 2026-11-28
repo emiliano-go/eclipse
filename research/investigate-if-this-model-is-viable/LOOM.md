@@ -1472,3 +1472,44 @@ N3 (commit): APPEND kept dreams to the persistent corpus (never replace).
 | v6 (all organs + sleep + PC) | **0.7416** | 0.5140 | persistent index, PC loss, full sleep, 1200 steps |
 | base (window only) | 1.0270 | 0.7119 | the 1200-step baseline |
 | improvement | **0.2854 BPB** (28%) | 0.1979 | continued training + curriculum + sleep + organs |
+
+## 45. The harnessing research: where the amplification lives
+
+### 45.1 The decisive split
+
+Harness effects are **LARGEST for weak models under tight context** and ~ZERO for strong frontier backbones. We are squarely in the first regime.
+
+| the boundary | paper | the number |
+|---|---|---|
+| harness lifts a constrained model | 2608.26218 | same frozen model: **28% → 49%** fail-to-pass just from the harness change |
+| harness ≈ 0 for a strong backbone | 2609.40303 | elaborate machinery gives **no advantage** over a minimal session |
+| model rankings REVERSE across harnesses | 2610.00917 | Claude leads GPT by 7.94 in OpenHands, **trails by 30.16** in PI (66 configs) |
+
+### 45.2 The five ranked techniques
+
+| rank | technique | the paper | the measured result | the LOOM mapping |
+|---|---|---|---|---|
+| 1 | **external index as knowledge substrate** | HippoRAG 2 (2502.14802), CAG (2412.15605), SleepGate (2603.14517: 793K params, 99.5% at PI depth 5 vs <18% for all baselines) | retrieval beats in-context memory for weak models | **our persistent cross-stream index IS this** — already built |
+| 2 | **execution-grounded verification** | EvoFlux (2606.12674: 1.5-4B models, 3% → 17-24%; SFT on the same data MATCHES OR UNDERPERFORMS the zero-shot harness) | the harness beats weight updates at small scale | **our BPB verifier IS this** — already built |
+| 3 | **append-only context playbook** | ACE (2510.04618: +10.6% agents; smaller model matches top production agent) | accumulate, never rewrite | **our surprise-gated bank + append-only corpus IS this** — already built |
+| 4 | **role orchestration (same weights)** | 2604.11465: Qwen3-8B 5.4% → 8.9%; scaffolded 8B beats DeepSeek-Coder-33B | compress → act → correct, three passes on the same model | **NEW: implementable at near-zero cost at 3M** |
+| 5 | **harness-level optimization** | GEPA (2507.19457: +6% avg, up to +20%, with 35x fewer rollouts) | optimize the prompt/system, not the weights | **NEW: the system prompt and index thresholds as learnable** |
+
+### 45.3 Two measured negative results — do NOT build
+
+| don't build | the paper | the measured failure |
+|---|---|---|
+| majority-vote self-consistency | 2608.11403 | **LOWERS** accuracy on 56.6% of GPQA problems for Qwen2.5-7B |
+| structured output on reasoning | 2408.02442 | format restrictions significantly degrade reasoning; stricter = worse |
+
+### 45.4 The small-model + big-harness precedent
+
+**VibeThinker-3B** (2606.16140): 94.3 on AIME26, matching DeepSeek V3.2 / GLM-5 / Gemini 3 Pro — a 3B model at frontier performance. Its "Parametric Compression-Coverage Hypothesis": verifiable reasoning compresses into a compact core (the weights); open-domain knowledge needs broad coverage (the harness). **Our weights are the core; our harness is the coverage.**
+
+### 45.5 The recommended harness configuration (build order)
+
+1. **Persistent index, distance-blind read** — already built (the v6 PersistentIndex)
+2. **Summary bank as append-only playbook** — already built (the surprise-gated bank)
+3. **BPB verifier + optional execution oracle** — already built (loom/bpb.py)
+4. **Three-pass role orchestration**: compress → act → correct, on the same frozen model — **NEW, near-zero cost at 3M**
+5. **Free-form byte reasoning; constrain only the final answer** — the opposite of what most harnesses do
