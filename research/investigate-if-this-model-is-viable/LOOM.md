@@ -1714,3 +1714,20 @@ instead of at tile end, so within-tile repeats hit the proven CopyGate
 output mixing (12.5K params, far-copy 3.33). Fallback: from-scratch training
 with near-repeat curriculum from step 0, or an explicit induction head at
 one exact-attention layer.
+
+## 50. Streaming stores: within-tile repeats solved mechanically
+
+copyfix2.py: sub-chunk streaming (8B) — retrieve per sub-chunk including
+all earlier sub-chunks' stores. Gate loom8_copygate2.pt (400 st, frozen base).
+
+| metric | gate on | gate off | note |
+|---|---|---|---|
+| adjacent d=16 | 10.89 | 18.01 | lift 6.85; ~11 is the metric's structural floor (first 8 query positions span the value/background boundary and can never match) |
+| adjacent d=33 | 11.43 | 18.26 | lift 8.66 |
+| far 4K | 2.786 | 18.47 | better than tile-end 3.33 |
+| val CE | 0.4692 | 0.5123 | improved again |
+
+Hit values bit-correct at every hit; g~0.80 at hits; no_copy on=off (zero
+hits). Causality gold test PASS bit-identical with streaming + gate attached.
+No curriculum needed. All copy regimes (near/mid/far) now run through ONE
+12.5K-param gate.
