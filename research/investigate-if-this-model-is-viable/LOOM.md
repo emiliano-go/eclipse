@@ -279,3 +279,34 @@ DeepSeek's own numbers give the target: **890 B/token, growing linearly at 1M = 
 | even oracle selection loses to full at fixed budget | our cascade must be measured against full-attention recall at equal read budget, not against hope |
 | 128 bytes is 4x under V4's local span | test 128 vs 512-byte exact window |
 | dense-warm-up before sparsity (V3.2, V4) | prime the memory levels dense before switching on cadence writes |
+
+### 12.4 Qwen line (Qwen3 2505.09388; Qwen3-Next config-verified; Qwen2.5-1M 2501.15383; ratio ablations 2507.06457; GDN 2412.06464; Gated Attention 2505.06708; theory 2605.16640)
+
+**VERDICT: CONTRADICTS zero-global — with the strongest direct numbers of the three labs.**
+
+- Qwen3-Next is **exactly 3:1** (36 GDN + 12 Gated Attention of 48 layers — hard structural invariant, verified from the HF config; no arXiv paper exists, no ratio ablation was ever published by Qwen).
+- The best independent ablation (2507.06457, 72 models, matched FLOPs): RULER avg — **pure linear 0.256 | 24:1 0.338 | 12:1 0.340 | 6:1 0.390 | 3:1 0.397 | dense 0.423**, and **GDN-3:1 = 0.440 > dense**. Moving 24:1 → 3:1 nearly doubles recall for <1 point of LM loss.
+- Theory (2605.16640): parity-conditioned retrieval is solvable with O(1) scratchpad by a GDN+exact hybrid; **"no similar solution exists for pure Gated DeltaNet models"** — the formal version of "the exact layers are not optional."
+- Qwen2.5-1M reached 1M with **no architectural sparsity at all** — training recipe + inference-only MInference; and vanilla MInference at >400K drops NIAH to ≤60%, recovered only by re-refinement. Sparse-only inference measurably breaks.
+- **Direct support for our lever:** "Hierarchical recurrence supplies multi-timescale context… relative to its single-path ablation (HGRN), this hierarchy **doubles recall**" (2507.06457 §5.3). The multi-level memory is the right axis — it is not a substitute for one exact path, but it is the strongest single improvement on the linear side.
+
+### 12.5 Three-lab convergence, and the honest redesign
+
+| question | Kimi | DeepSeek | Qwen |
+|---|---|---|---|
+| production ratio | 3:1 + forced trailing global | global reads kept at 27% FLOPs | exactly 3:1 |
+| zero-global ever shipped | never | never | never |
+| pure-linear recall measured | 100→30.6 S-NIAH-2 (1K→8K) | — | 0.256 vs 0.423 RULER |
+| flat-state fix | channel gates: 70.6→97.8 | — | — |
+| hierarchy evidence | untested axis | — | **doubles recall vs single-path** |
+| 1:0 ablation exists | no (nearest is second-worst) | no (V4 unablalated at 1M) | no |
+
+**The redesign the evidence forces:**
+
+1. **Drop "zero global attention" as the headline claim.** Three labs CONTRADICT it; theory says no O(1)-scratchpad solution exists for pure delta-rule recall. The untested cell is real, but the honest prior is against us.
+2. **The new headline: minimal-global.** The frontier pays 25%. Our claim becomes: *a capacity-matched hierarchy + episodic index drives the required exact fraction below 25%, toward zero — with the ratio ablation (3:1, 7:1, 15:1, 1:0 at matched FLOPs) as the decisive experiment.* That table does not exist anywhere in the literature — Kimi never ran 1:0; Qwen never published ratios; we can run it in hours.
+3. **GDN-2 channel gates go in now** (Kimi: 70.6→97.8 at 8K, matched state) — the memory organ upgrade is evidence-forced, not optional.
+4. **The window grows** (128 bytes is 4x under V4's local span; Qwen's narrowest local path is 2,048 tokens) — test 128 vs 512.
+5. **Dense warm-up before cadence writes** (V3.2/V4 recipe) — prime the levels before the hierarchy takes over.
+
+The 1:0 row remains in the experiment because it is genuinely unmeasured — but the design now carries a small exact path as its default, and the burden of proof is on the hierarchy to shrink it, not delete it.
