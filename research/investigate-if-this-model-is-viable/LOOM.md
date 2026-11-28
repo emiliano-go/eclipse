@@ -1030,3 +1030,33 @@ Honest decomposition (the agent's own correction): organ-attributable share is t
 The smoke run cut slow and moe — at 130 alignment steps, **both pass**. The smoke's cut was a budget artifact, not an architecture verdict.
 
 Four implementation facts: v4's need_z starved the bank (five-arm bank conclusions void); v4's MoE replaced the MLP (v5 keeps both); gates alone are not identity (out-projections must be zeroed); probes need natural content.
+
+## 32. The base-only control: the organs contributed ~0.001 nats
+
+### 32.1 The measurement (3 seeds, spread 0.0010)
+
+| arm | val CE (8 docs) |
+|---|---|
+| base at load | 0.7119 |
+| base-only control (550 steps at 6e-5, no organs) | **0.5617** (0.5617 / 0.5612 / 0.5622) |
+| grafted model (same 550 steps + 5 organs) | **0.5607** |
+| **organ-attributable** | **0.0010 nats** |
+
+**99.3% of the 0.1512-nat improvement is the base's own continued training.** The five organs bought at most ~0.001 nats — consistent with Phase-1 neutrality (all organs reached 0.7119-0.7139) and the ~0.019-nat LOO sum.
+
+### 32.2 The honest frame this forces
+
+The from-scratch "control" (1.1943) measured **non-convergence** and must be dropped entirely. The graft procedure's headline — "removes the from-scratch degradation 1.02-1.10 to 0.5607" — reduces to **"continue from a trained base instead of training from scratch."** The organs are neutral-to-nil on ordinary byte-level text CE.
+
+**What the organs need before any claim is defensible**: a task where retrieval is actually on the critical path — a repeat/MQAR objective, not plain text CE. The MQAR battery is already built (loom/mqar.py, 15 self-tests, readout-gated on shipped checkpoints); it needs a curriculum-trained checkpoint to adjudicate.
+
+### 32.3 The leak check the agent added
+
+0 of the 544 val-full docs appear verbatim in train-full (SHA-1 over the 1024-byte chunk). The 0.1502-nat continued-training gain is **generalisation, not memorisation**.
+
+### 32.4 What remains defensible
+
+- The **graft procedure works as designed**: every organ starts as identity (0.0 max logit diff), reaches neutrality, and costs nothing. This is the published guarantee, delivered.
+- The **architecture is assembled correctly**: 0.5607 with five organs is statistically identical to 0.5617 without them — no interference, no degradation, no cost.
+- The **organs need a retrieval task**: plain text CE does not exercise them. The surprise gate, the index, the bank — all need a curriculum where retrieval matters (planted repeats at varied distances, MQAR binding tasks) before any contribution can be measured.
+- The **correct next experiment**: train the graft on the repeat curriculum (30% planted repeats at random offsets, plus the crossbatch negatives), then evaluate with the far-copy variants and the MQAR battery. That is where the organs should earn their place or be removed.
