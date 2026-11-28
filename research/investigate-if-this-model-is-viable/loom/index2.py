@@ -34,7 +34,7 @@ class RollingIndex:
         self.snaps.append(snapshot)
         n = self.n
         for i in range(0, len(tile_bytes) - n + 1):
-            key = bytes(tile_bytes[i:i + n])
+            key = tile_bytes[i:i + n]      # container-agnostic: tuples or bytes
             dq = self.table.get(key)
             if dq is None:
                 dq = deque(maxlen=self.cap)
@@ -45,7 +45,7 @@ class RollingIndex:
         """Most recent snapshot whose tile contained the trailing n-gram."""
         if len(prev_bytes) < self.n:
             return None
-        key = bytes(prev_bytes[-self.n:])
+        key = prev_bytes[-self.n:]           # container-agnostic
         dq = self.table.get(key)
         if not dq:
             return None

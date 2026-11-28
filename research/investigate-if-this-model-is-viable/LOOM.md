@@ -559,3 +559,28 @@ Availability ≠ utilization, now measured: the bank carries ten times the index
 - The generalization battery is built (`geneval.py`, committed) and becomes standard: aligned / shifted / multi-occurrence / no-copy, plus the inference-ablation contribution matrix.
 - Capacity-law caveats adopted verbatim: more key distributions, correlated associations, multiple seeds before anything stronger than "meaningful experimental result" is claimed.
 - The headline experiment (does bank+index+working-memory beat each alone) is answered by the grid's remaining arms plus the curriculum arms, reported as one complementarity table.
+
+## 19. Review 6 — the bank reframed, the curriculum randomized, v4 built
+
+### 19.1 The bank is a general long-context mechanism — with the reviewer's qualification attached
+
+Bank contribution +0.1158 on the repeat stream and +0.1196 on the NO-COPY stream: the summary bank is doing document-level, topic- and style-level prediction, not merely retrieval insurance. **The reviewer's qualification is adopted and is now a required control**: inference-off measures model DEPENDENCE, not content usefulness — the bank-content ablation (original / shuffled / other-document / random norm-matched / none) joins the benchmark to prove the bank's CONTENTS, not just its learned activation, carry the effect.
+
+### 19.2 The curriculum must not teach a convention — randomized offsets
+
+The one-byte-shift failure came from a tile-aligned curriculum training a tile-aligned index. Two changes, both built:
+
+1. **v4 (Loom4)**: the shift-invariant RollingIndex wired into the training path — snapshot filed under every 8-gram (57 keys/tile), query = the tile's first 8 bytes, most-recent-hit injection, per-key recency cap 2. Smoke-verified: at 30 steps the shifted CE already EQUALS the aligned CE (3.5071 = 3.5071) where v2's aligned-only index separated them.
+2. **runv4's curriculum**: verbatim repeats planted at RANDOM byte offsets (0-63), random distances, 1-2 occurrences per stream — no alignment convention can be memorized. Held-out offsets are the eval.
+
+### 19.3 The five-arm complementarity run — the project's decisive experiment
+
+Arms at matched budget and steps, all with the randomized curriculum: **base / +bank / +idxr / +bank+idxr / full** (loom/runv4.py). Per arm: val CE plus the aligned / 1-byte-shift / 3-occurrence / no-copy variants. The wrapper computes the interaction effect on each variant:
+
+  I = L_BI − L_B − L_I + L_0    (negative = synergy; positive = interference)
+
+which answers the headline question — whether bank and index genuinely complement each other or merely overlap — with a number instead of a narrative. Matched steps AND matched-FLOP reporting per the fairness requirement; paired seeds after the single-seed pass.
+
+### 19.4 The delta levels must earn their place
+
+Adopted: the levels currently demonstrate nothing in model measurements. They get a working-memory-specific test battery (recent-association retention, competing facts, temporal updates, short-horizon dependencies, information too minor for an index entry) — or they are removed. No component survives on theoretical appeal.
