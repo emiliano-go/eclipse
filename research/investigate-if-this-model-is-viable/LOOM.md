@@ -1551,3 +1551,28 @@ BitNet b1.58 Reloaded 2407.09527; Byte Patches vs BPE at 350M 2611.31790.
    QAT on one trained checkpoint — zero training-quality risk.
 3. Keep 1-in-4 exact layers and the shared MoE pool as-is: revisit neither
    saves nor costs much once shape is fixed.
+
+### 46.4 Second independent replication (900 steps, 1 seed)
+
+baseline 1.8322 / shared+delta 2.1942 / pure-shared 2.1998: the sharing tax
+is FLAT (~0.36 nats, stable 300→900 steps) — a capacity deficit, not an
+optimization lag. Rank-16 deltas bought 0.006 nats at 900 steps: dead.
+
+### 46.5 The two-agent convergence + the reframing
+
+Both agents independently: (1) deltas/loops buy nothing; (2) gains live in
+shape (MoEUT 2405.16039, LoopTitan 2611.34821 — and LOOM trains with Muon,
+so loop-depth is strictly bad here); (3) if the sharing tax must go, make
+specialization ROUTING-shaped (per-layer router deltas into the shared
+expert pool), not low-rank.
+
+The reframing: at ~60 bytes/param, the data budget supports ~300K params —
+the SHARED arm is matched to the data; the baseline's extra 1.3M params are
+undertrained anyway. In the data-limited regime sharing is free. Match data
+first, then choose sharing vs width.
+
+Untested queue: (i) shrink2.py — width-compensated sharing at matched total
+params (armed, runs when GPU frees); (ii) candidate C2 — PEER-style (2407.04153)
+fine-grained shared expert pool (~1k tiny experts) + per-layer router deltas;
+(iii) candidate C3 — Matryoshka-DEPTH nesting (2608.09703 recipe) where the
+first-k-layers submodel doubles as the entropy-patch patcher.
