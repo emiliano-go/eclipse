@@ -88,7 +88,7 @@ class SharedPool(nn.Module):
         out = torch.zeros_like(x)
         for e in range(self.e):
             w_e = (topv * (topi == e).to(topv.dtype)).sum(-1, keepdim=True)
-            if float(w_e.abs().sum()) == 0.0:
+            if not (topi == e).any():
                 continue
             hh = x @ self.w1[e]
             half = hh.shape[-1] // 2
@@ -117,6 +117,21 @@ class LoomBlock(nn.Module):
             self.sq = nn.Linear(d, d, bias=False)
             self.sg = nn.Linear(d, 1)
 
+    _mask_cache = {}
+
+    def _attn_mask(self, T, K, device):
+        """Causal mask cached by (T, K, device) — the same mask is rebuilt
+        8 layers x 16 tiles = 128 times per forward without this."""
+        key = (T, K, str(device))
+        m = type(self)._mask_cache.get(key)
+        if m is None:
+            idx = torch.arange(T, device=device)
+            causal = idx[None, :] <= idx[:, None]
+            fixed = torch.ones(T, K - T, dtype=torch.bool, device=device)
+            m = torch.cat([fixed, causal], dim=1)[None, None]
+            type(self)._mask_cache[key] = m
+        return m
+
     def forward(self, x, pos, wk_buf, wv_buf, bank=None, pool=None, layer=0):
         B, T, _ = x.shape
         H, hd, S = self.h, self.hd, self.sinks
@@ -132,11 +147,8 @@ class LoomBlock(nn.Module):
         else:
             keys = torch.cat([sk, k], dim=2)
             vals = torch.cat([sv, v], dim=2)
-        idx = torch.arange(T, device=x.device)
-        causal = idx[None, :] <= idx[:, None]
-        fixed = torch.ones(T, keys.shape[2] - T, dtype=torch.bool, device=x.device)
-        mask = torch.cat([fixed, causal], dim=1)
-        y = F.scaled_dot_product_attention(q, keys, vals, attn_mask=mask[None, None])
+        mask = self._attn_mask(T, keys.shape[2], x.device)
+        y = F.scaled_dot_product_attention(q, keys, vals, attn_mask=mask)
         x = x + self.out(y.transpose(1, 2).reshape(B, T, -1))
         if self.exact and bank is not None and bank.shape[1] > 0:
             qs = self.sq(x)                                    # (B, T, d)
@@ -256,7 +268,8 @@ class Loom2(nn.Module):
                     wk, wv = wk[:, :, -128:], wv[:, :, -128:]
                 wbufs[li] = (wk, wv)
             outs.append(x)
-            if self.slow is not None or self.pool is not None or self.zp_w is not None:
+            if (self.slow is not None or self.pool is not None
+                    or self.zp_w is not None or self.use_index):
                 if self.zp_w is not None:
                     w = torch.softmax(self.zp_w, dim=0)
                     z = sum(w[l] * hs[l].mean(dim=1) for l in range(self.layers))

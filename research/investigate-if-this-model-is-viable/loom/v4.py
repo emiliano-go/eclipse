@@ -34,28 +34,35 @@ class Loom4(Loom2):
         wbufs = [(None, None)] * len(self.blocks)
         outs = []
         tiles = segment_tiles(T, self.tile)
+        # convert the full stream to Python lists ONCE (not per tile per batch)
+        all_bytes_list = [ids_cpu[b].tolist() for b in range(B)] if (
+            self.use_index and ids_cpu is not None) else None
         for ti, (t0, t1) in enumerate(tiles):
             x = self.emb(ids[:, t0:t1])
             if self.slow is not None:
                 x = x + read_vec[:, None, :]
-            if self.use_index and ids_cpu is not None:
+            if self.use_index and all_bytes_list is not None:
                 # PER-POSITION TRAILING QUERY (causal fix, review 8):
                 # position p receives a retrieval vector based ONLY on the
                 # 8 bytes at positions p-7..p — never from bytes after p.
-                # The previous version queried all 57 grams of the tile and
-                # broadcast one result to the whole tile, leaking future
-                # bytes into position 0's prediction.
                 idx_add = torch.zeros_like(x)
+                hit_rows, hit_snaps = [], []
                 for b in range(B):
-                    all_bytes = ids_cpu[b].tolist()
+                    ab = all_bytes_list[b]
                     for p in range(t0, t1):
                         if p < 8:
                             continue
-                        key = tuple(all_bytes[p - 7:p + 1])
+                        key = tuple(ab[p - 7:p + 1])
                         hit = ridx[b].lookup(key)
                         if hit is not None:
-                            gate = torch.sigmoid(self.idx_gate(hit)).mean()
-                            idx_add[b, p - t0] = (torch.tanh(self.idx_proj(hit)) * gate)
+                            hit_rows.append((b, p - t0))
+                            hit_snaps.append(hit)
+                if hit_snaps:
+                    snaps = torch.stack(hit_snaps)               # (n_hits, d)
+                    gates = torch.sigmoid(self.idx_gate(snaps)).mean(dim=1)  # (n_hits,)
+                    vals = torch.tanh(self.idx_proj(snaps))      # (n_hits, d)
+                    for i, (b, pi) in enumerate(hit_rows):
+                        idx_add[b, pi] = vals[i] * gates[i]
                 x = x + idx_add
             pos = torch.arange(t0, t1, device=dev)
             hs = []
