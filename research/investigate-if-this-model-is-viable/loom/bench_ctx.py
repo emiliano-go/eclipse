@@ -21,7 +21,7 @@ import torch
 sys.path.insert(0, "/home/eclipse/Documents/GitHub/eclipse/src")
 sys.path.insert(0, "/home/eclipse/Documents/GitHub/research/investigate-if-this-model-is-viable/loom")
 from v2 import Loom2  # noqa: E402
-from decode import DecState, prefill, decode_step  # noqa: E402
+from decode import DecState, prefill, decode_step, flush  # noqa: E402
 
 
 def build_stream(ds, total, start_doc=0):
@@ -64,6 +64,7 @@ def bench_model(name, ck_path, contexts, gen, dev="cuda"):
         torch.cuda.synchronize()
         with torch.no_grad():
             prefill(model, stream, st)
+            flush(model, st)          # partial-tile flush (review 2, concern 2)
             torch.cuda.synchronize()
         pre_ms = (time.time() - t0) * 1000.0 / L
 

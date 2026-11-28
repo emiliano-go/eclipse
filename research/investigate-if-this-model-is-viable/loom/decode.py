@@ -92,6 +92,13 @@ def _close_tile(model, state):
     state.zacc = [torch.zeros_like(z0) for z0 in state.zacc]
 
 
+def flush(model, state):
+    """Close a partial tile (review 2, concern 2): a prompt ending mid-tile
+    leaves its last bytes in the window but unfiled. Flush files them into the
+    bank, index and memory so decode starts with everything consumed."""
+    _close_tile(model, state)
+
+
 def prefill(model, ids, state):
     """ids: (1, T) long on device. Tiles of 64; returns logits (1, T, vocab)."""
     outs = []

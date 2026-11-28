@@ -412,3 +412,25 @@ LOOM trains on BYTES. **20B byte-tokens ≈ 4–5B conventional BPE tokens** (~4
 4. **Scaling ladder** (D): 2–8M (current) → 30–50M → 100–150M → 250M-active → 1B; measured FLOPs, bytes/s, peak VRAM, optimizer memory at each rung.
 5. **Tier measurement, not inference** (E): CPU utilization, consolidation time, queue depth and backlog, GPU waiting time, RAM bandwidth and random-access latency.
 6. **Paired seeds + matched budgets** on every claim above seed spread; quality per unit of ACTUAL compute and memory as the optimization target, not raw quality.
+
+## 15. Second external review — five concerns, three directions, dispositions
+
+### 15.1 Concern-by-concern, honestly
+
+**C1 — dense exact layers are not constant-cost.** Already adopted (§14.1). The new refinement — *selectively invoked* exact layers (a gate decides whether to run the bank read at all) — is added as a grid arm candidate alongside top-k. The search cost itself gets benchmarked either way.
+
+**C2 — the one-tile memory delay.** Confirmed by code inspection, with the precise boundary: a question at the END of tile T is answered correctly at tile T+1, because the read query for T+1 is z_T, which pools the question — retrieval is query-driven and works. The failing case is a question answered WITHIN the same tile (mid-tile QA): the current read comes from z_{T-1}, which does not contain the question. Also confirmed: a prompt ending mid-tile left its trailing bytes in the window but **unfiled** — `prefill` only closes at 64-byte boundaries. **Fixed now**: a `flush()` partial-tile close is added to the decode path and benchmark. A lightweight current-prefix query remains a possible extension; the mid-tile same-tile case is documented as a property, not hidden.
+
+**C3 — d x d matrices are not d^2 usable memories.** Correct, and it is the exact mechanism behind the GDN-2 Table-3 collapse already cited. The capacity suite (§14.6 item 3) adopts the reviewer's sharper metric: **retrievable count, not written count**, as a function of stored associations, unique keys, key similarity, competing associations, time since storage, and subsequent updates.
+
+**C4 — the verbatim index has two real limitations.** Confirmed: (i) boundary-aligned 64-byte keys miss shifted-boundary repetitions (offset by one byte → no match); (ii) identical tile with different continuations — the current single-slot `index[key] = z` is last-writer-wins, so retrieval returns the most recent continuation, and conflicting matches are untested. Both go into the memory-condition suite as required arms: shifted-boundary repetition, multi-continuation keys, near-identical passages, exact retrieval after millions of unrelated entries. The rolling n-gram / multi-occurrence index is recorded as the planned extension.
+
+**C5 — tanh does not bound the matrices.** Correct and the most technically important concern: bounded z and bounded read do NOT imply bounded M. With learnable erase/write gates nothing structurally prevents erase->0 with write->1, making entries grow linearly in writes until read saturation destroys the memory's SNR (the read is bounded, so no NaN — but information loss, not stability, becomes the failure). NaN is therefore NOT claimed solved — the claim is narrowed to "reads are bounded"; matrix-norm growth, gate saturation and state drift over long sequences become instrumented measurements in the capacity suite.
+
+### 15.2 The three research directions — all map to planned arms
+
+| direction | disposition |
+|---|---|
+| learned memory promotion (cadence as compute schedule; a learned gate selects what persists) | this is the write-gating arm already implicit in P4; formalized as: `write if promotion(z) > tau`, cadence untouched — a single sigmoid per tile |
+| content-addressable global retrieval (a learned index over the bank, bounded cost) | the same target as the §14.1 top-k fix; the DeepSeek lightning indexer (KL-distilled, dense warm-up) is the named mechanism to port |
+| adaptive clock frequency (predictable -> fewer updates, surprising -> more) | this is the ORIGINAL entropy patch clock, which v2's tile quantization traded away for speed — the reviewer independently proposes restoring it. It becomes the patch-clock arm after the fixed-clock baseline (this grid) is established, exactly as the reviewer orders it |
