@@ -685,3 +685,29 @@ Spontaneous bank transfer requires HEAVY bank usage — half the stack — and d
 | full_e8 | all, 1/8 exact | **-0.0078** | 1.0055 | one exact layer: nothing |
 
 **Three laws from the complete grid:** (1) without curriculum, far-transfer is monotone in exact-layer count — the bank must read at half the stack to transfer at all; (2) every untrained memory organ costs val CE it has not earned (all full arms 1.01-1.10 vs base 0.71); (3) both organ-level capacity predictions held exactly at the model level. The five-arm curriculum run now launched answers the trained regime, where the published insertion-density law points the opposite way.
+
+## 25. LMTraining (SecondNewtonLaw) — direct findings that change LOOM
+
+Three architecture notes from a parallel training line, each with a measured result:
+
+### 25.1 Compression identity: our plain-mean summaries may destroy token identity
+
+**The finding**: pooling k tokens into one vector destroys which-token-was-which unless a projected **deviation** is carried beside the mean. Probe accuracy: plain mean = **0.473**; mean + deviation = **1.000**. The deviation channel is the difference between a summary that can answer questions about tokens inside the group and one that cannot.
+
+**Impact on LOOM**: our tile summaries are `x.mean(dim=1)` — plain means. If the compression-identity result transfers, every summary in our bank is lossy in exactly the way this note describes: the bank knows what the tile contained on average, but not which byte was where. The fix is one extra projection: alongside the mean, carry `dev = proj(x - mean)` and concatenate into the bank entry. This is a **one-line architectural change** with a measured precedent.
+
+### 25.2 Memory sets: the bank design is validated, the levels are not
+
+**The finding**: cross-chunk memory as a **set of past summaries** (attending over them) achieves 1.000 accuracy on a binding-recall probe; a **chained/running state** (re-pool the running state at each chunk) achieves **0.062**. The set wins because a running state dilutes by 1/chunk per hop and loses the binding after two hops.
+
+**Impact on LOOM**: this directly validates our summary bank (a set of per-tile summaries attended by the exact layers) and is **further evidence that the delta levels' running state is the wrong mechanism for retrieval**. Our hierarchy is a hybrid: the bank is the set (correct), the levels are the running state (measured to fail at binding recall). The levels' remaining defence is the working-memory argument (overwrite, state tracking) — which the MQAR battery was built to test.
+
+### 25.3 Dynamic chunking: negative evidence for the entropy clock
+
+**The finding**: the entropy-based dynamic chunker (Hwang/Wang/Gu, arXiv 2507.07955) was implemented correctly (causal, verified on synthetic signals) and **does not work in their stack**: five warm-started variants, 1,200 steps each, all landed at or above the base's val CE (1.0255 -> 1.033-1.047), and boundary alignment with real transitions was at chance (-10 to -8 z-scores). The chunker works on synthetic data but the learned boundaries do not align with natural text transitions.
+
+**Impact on LOOM**: our entropy-patch clock (§2.2) uses trigram entropy to cut patches. This note is direct negative evidence that entropy-driven segmentation does not help quality in a comparable stack. Our v2 already quantized the clock to fixed 64-byte tiles for speed; this note says the quantization may also be the right quality choice. The entropy clock stays deferred until the fixed-clock baseline is established — which the reviewer independently ordered (§15.2).
+
+### 25.4 Also noted: Engram (a parametric n-gram table)
+
+Their Engram is a **parametric** hash table (3.15M parameters, orders 2/3/4, 2^18 buckets at 4 dims each) summed into the residual — **23% of their model's parameters** and pure memory. Our rolling index is **episodic** (per-stream snapshots, no learned parameters in the table itself). These are complementary approaches to the same problem: theirs stores what the corpus repeats, ours stores what this stream repeats. A combined design (parametric n-gram prior + episodic index) is the unclaimed join.
