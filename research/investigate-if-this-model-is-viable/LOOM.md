@@ -1636,3 +1636,47 @@ aligned 16.61 vs no_copy 16.35 at 4K; close 17.36 vs 16.95 — retrieval now
 measurably HURTS copying. The readout gate is confirmed as the single
 blocker: storage works (57/57 query keys hit), readout refuses to decode.
 Readout-gate agent dispatched (diagnose -> literature -> fix A/B).
+
+## 48. The copy fix: storage was the blocker, ByteIndex+CopyGate solves far-copy
+
+### 48.1 Diagnosis (readout_diag.py, clean ckpt)
+
+The far-copy failure was NOT readout: the stored value is a tanh MEAN of the
+plant tile's byte-embeddings — a gist vector. Linear probe z->64 phrase
+bytes: 0.0013 top-1, BELOW chance (0.0039). The random phrase's 512 bits
+were never stored. The retrieved vector arrives (norm 4.7% of residual) but
+carries gist, not bytes; the output diverts mass away from phrase bytes
+(P(target)=0.0008, 4.8x below uniform) — explaining aligned WORSE than
+no_copy. No readout/pointer/curriculum over summary snapshots can fix this.
+
+### 48.2 The fix (copyfix.py, base frozen, 12.5K-param gate, identity at init)
+
+ByteIndex: 8-gram key -> the byte FOLLOWING it (content, not summary),
+same slot/fingerprint/causal-tile semantics as PersistentIndex. CopyGate:
+zero-init MLP on [base log-probs, stored-byte emb, hit] -> per-position g,
+exact log-space output mixing (logaddexp — NOT log(p+1e-9), which floors
+underflow at -20.7 nats and fakes improvements).
+
+Trained 400 steps, 35% random-phrase far curriculum, 15% cross-stream.
+
+| metric | gate on | gate off | no_copy |
+|---|---|---|---|
+| far 4K aligned | **3.33** | 16.61 | 16.35 |
+| close 512 | **3.45** | 17.36 | 16.95 |
+| val CE | **0.4712** | 0.5123 | — |
+
+First far-copy success in the project's history, AND general quality
+improved 0.041 nats (the kNN-LM effect: 1911.00172). Shifted and multi-occ
+variants also 3.33 (shift-invariant).
+
+### 48.3 Still open (honest)
+
+MQAR-adjacent (16B value 16B back, same tile) stays 18.26: within-tile
+repeats cannot hit the ByteIndex (stores at tile end) and the attention
+path itself still cannot copy. Needs position-granular stores and/or
+induction-head training on the attention path (2212.14052 lineage), not
+retrieval. Also: recall tokens are ~1.7% of LM tokens so plain CE never
+trains recall (2611.32969).
+
+Citation corrections: MQAR = Zoology 2312.04927 + Based 2402.18668
+(2404.08401 is a CV paper); ByT5 = 2105.13626.
