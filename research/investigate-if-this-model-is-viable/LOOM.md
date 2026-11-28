@@ -1731,3 +1731,19 @@ Hit values bit-correct at every hit; g~0.80 at hits; no_copy on=off (zero
 hits). Causality gold test PASS bit-identical with streaming + gate attached.
 No curriculum needed. All copy regimes (near/mid/far) now run through ONE
 12.5K-param gate.
+
+## 51. v7: the copy organs are in the model (loom8_v7.pt)
+
+Loom7(Loom6): CopyGate is an nn.Module in the state dict; the streaming
+ByteIndex stays a serving-state object (built from stream history at serve
+time). forward() keeps the v6 contract (plain logits); forward_mixed()
+returns full mixed log-probs. Identity at graft verified: forward_mixed
+with no index == forward, bit-identical.
+
+Adoption battery (fresh cold index per stream) vs the wrapper's warm-index
+numbers: far 4K 3.38 (wrapper 2.79 — index warmth), adjacent lifts
+6.8/6.6/6.4 (wrapper 6.9/2.9/8.7), val CE 0.4996 cold (0.4692 warm;
+base 0.5123 — the gate improves val CE even cold). Causality 0.0.
+
+One checkpoint now carries: base + gates + copy gate + all organs.
+Strict load verified; round-trip battery path verified.
