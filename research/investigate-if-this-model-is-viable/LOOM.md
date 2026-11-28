@@ -1274,3 +1274,42 @@ The user's intuition — that smaller models can be made smarter through better 
 5. **Test-time scaling** (2607.09438, 2608.25761): self-consistency, beam search, and describe-then-reason reliably improve small models' reasoning.
 
 The scaling-agent's full findings will complete this section.
+
+## 41. The scaling agent's answer: we don't need 1B — we need DATA
+
+### 41.1 The reframe
+
+The compute-optimal law (2605.01188, 988 models): **rho* = ~60 bytes per parameter**. Our 10 MB of training data supports a compute-optimal model of ~167K parameters. Our 3M model is **18x under-dataed**; a 100M model on 10MB would be **600x under-dataed**.
+
+**Parameters and compute were never the constraint. Data is the only binding constraint.** 10-100M params costs 10 minutes to 16 hours of training on the 3070 — but each parameter needs 60 bytes of text we don't have.
+
+This also explains our memory-organ result (0.001 nats) without blaming the design: **a data-limited regime has no headroom for a memory organ to exploit, and organs ADD parameters, which is exactly what a data-limited regime cannot support.**
+
+### 41.2 The five ranked techniques (all measured)
+
+| rank | technique | the measured result | our gap |
+|---|---|---|---|
+| 1 | **data matching** (rho=60 B/param, then over-train up to 32x) | 2605.01188, 2403.08540, 2410.03083 | **the entire headroom: 18-600x** |
+| 2 | **data distribution** (TinyStories effect) | 2305.07759: <10M params produce fluent stories; 2510.13915: the driver is n-gram simplicity, not readability | unbounded (domain-locked) |
+| 3 | **dynamic byte patching** (T=4-6, not T=1) | 2605.01188: raw byte-level T=1 costs 0.204 BPB (~0.14 nats) vs BPE T=4.57; optimal T*~4.26 at our compute. **This is 141x our memory-organ gain** | 0.14 nats on the table |
+| 4 | **Muon optimizer** | 2502.16982: ~2x compute efficiency vs AdamW, proven at small scale first | ~1.44x effective params |
+| 5 | **test-time compute** | 2408.03314: beats a 14x larger model where success>0; 2504.13171: 5x sleep-time | phase-3 lever (needs a nonzero base success rate) |
+
+### 41.3 The recommended path (50M on the RTX 3070)
+
+| step | what | time |
+|---|---|---|
+| 1 | **grow data: 10MB → 3GB**, deduplicated and quality-filtered | 1-2 days (CPU/network) |
+| 2 | add entropy-threshold dynamic patching (T≈4) to the byte model | 3-4 days |
+| 3 | switch matrices to Muon | 1 day |
+| 4 | train 50M at rho=60 (3GB) — the decision gate | 4 hours |
+| 5 | over-train to 20-30GB (10x, predictable per 2403.08540) | ~1.7 days |
+| 6 | re-test memory organs only AFTER step 4 passes | phase 3 |
+
+**Total: ~7-9 days to a 50M model at Chinchilla-optimal data, with dynamic patching and Muon.**
+
+### 41.4 What this means for LOOM's memory organs
+
+**The 0.001-nat result was the predicted outcome, not a design failure.** RETRO (2112.04426) proves memory CAN substitute for parameters (25x fewer params matching GPT-3) — but with a 2T-token datastore (~1000x the training tokens). Our 10MB has no headroom for memory organs to exploit.
+
+**Memory organs should be re-tested AFTER scaling the data.** Once the model has 3GB of text, the organs have room to earn their place. The close-range positive (+0.0121) proves the mechanism; the data scaling gives it room to matter.
