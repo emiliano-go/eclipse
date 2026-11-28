@@ -604,3 +604,34 @@ The reviewer's distinction — lookup success vs retrieval success vs prediction
 - **Full vs bank+idxr** differ in exactly: levels, GDN-2 gates, MoE pool, zp — any extra gain attributes to those.
 - **Pre-declared outcomes** (all informative, none a failure): A negative interaction on some tasks = synergy; ~zero = independent specialization (still a strong result); positive = redundancy → simplify.
 - Bootstrap CIs over multiple eval streams and the index-off counterfactual run on the winning arms after the single-seed pass; lookup-level metrics are now permanently instrumented.
+
+## 22. Three research agents converge: the unified diagnosis and recipe
+
+### 22.1 The three findings are one finding
+
+| our symptom | the literature's name | the published fix |
+|---|---|---|
+| full assembly val 1.02 vs base 0.71 | missing **alignment phase** (Priming 2605.08301; Taylor-Calibrate 2606.16429: "poor dynamical regime... spends many tokens repairing initialization", 88x worse zero-shot) | graft-then-align: per-organ KL to the frozen base before joint (section 21) |
+| index helps only when curriculum-trained | the **distraction issue**, published verbatim in Focused Transformer 2307.03170: "attention mass is evenly spread on related and unrelated documents" under standard training | **crossbatch negatives** — positives alone are half a curriculum; d-1 other streams' memories as differentiable negatives, d ramped 8->64 |
+| delta levels earn ~0 | **gradient starvation** (2610.26830: the faster path suppresses the slower; its freeze intervention makes the suppressed path's retrieval ability increase sharply) plus **Large-Window Laziness** (2606.15378) plus the division-of-labor pair (2611.01909 + 2609.32942): in working hybrids the recurrent state **builds the query** while attention does the lookup — our levels are asked to do the read the bank already does | the **freeze test** (2610.26830's own diagnostic): freeze the bank early, watch whether the levels activate — one run distinguishes dead-by-capacity from dead-by-starvation; then reassign the levels to query construction |
+
+### 22.2 Complementarity: the published precedent says synergy is real
+
+RETRO's appendix 2x2 (2112.04426, 247M, identical 157B-token schedule) — the only published factorial, interaction computed from the paper's own table by the agent:
+
+  I = 0.822 - 0.950 - 0.895 + 0.987 = **-0.036 bpb, superadditive** (~22% beyond the marginals summed)
+
+with two design laws directly applicable: **insertion density** (retrieval every 3rd layer beats every layer by 0.037 bpb — interference grows with write frequency; our 4-of-8 sits on the right side) and **breadth** (Flamingo 2204.14198: every-4th of 24 = 68.8 vs a single middle insertion = 59.8 — a lone light insertion collapses).
+
+### 22.3 The v5 recipe (the agents' convergent output)
+
+1. **Graft-then-align** (section 21): identity audit, per-organ KL to the frozen base, neutrality gates; only neutral organs ship.
+2. **Crossbatch curriculum**: keep the 30% planted repeats as POSITIVES, add the other batch streams' banks/indices as differentiable NEGATIVES, ramp d 8->64; selector warm-up with detached input and two-loss separation (DeepSeek V3.2's structure).
+3. **Zero-init tanh gates** (Flamingo: -4.2% and instability if removed; alpha=0, small constant LR).
+4. **Freeze test on the levels before any reassignment** — capacity-death and starvation-death have completely different fixes; if alive, reassign to query construction (the Encode-Address-Reader circuit).
+5. **G(d) diagnostic** (2606.15378): measure per-path gradient influence over distance; assign each memory the band it is FORCED to cover, not the band we assumed.
+6. **Interference is a transient, not a ceiling** (2606.15378: hybrids converge under sufficient training) — this caveat travels with every small-scale 2x2 read.
+
+### 22.4 One methodological adoption with teeth
+
+2610.26830 Appendix A.3: "independently measured layer effects need not add to a total model effect — they are neither disjoint contributions nor normalized shares." Our factorial interaction is computed per task, but no marginal is interpreted as a share, and the index arm's noise dominates any interaction computed from it — bootstrap CIs before any interaction claim.
