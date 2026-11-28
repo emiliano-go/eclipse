@@ -44,6 +44,7 @@ class PersistentIndex:
         self.device = device
         self.table = torch.zeros(self.size, d, device=device)
         self.seen = torch.zeros(self.size, 1, device=device)
+        self.age = torch.zeros(self.size, dtype=torch.long, device=device)
         self.tick = 0
 
     def store(self, keys, snapshots):
@@ -51,6 +52,7 @@ class PersistentIndex:
         idx = keys % self.size
         self.table[idx] = snapshots.detach()
         self.seen[idx] = 1.0
+        self.age[idx] = self.tick
         self.tick += 1
 
     def retrieve(self, keys):
