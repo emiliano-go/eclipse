@@ -1398,3 +1398,77 @@ N3 (commit): APPEND kept dreams to the persistent corpus (never replace).
 - RL (needs a policy that can sample correct answers; not at 3-50M byte-level)
 - MoE expert mixing (needs >100M params; ablation shows only 48.9 to 48.0)
 - Recent-window replay (2606.31495: worse than no replay)
+
+## 44. The architecture as it stands (28/11/26, 17:10)
+
+### The complete system diagram
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                        WAKE (online)                             │
+├─────────────────────────────────────────────────────────────────┤
+│  bytes → window attention (128B, every byte, fast clock)       │
+│  tile close → CE per tile = SURPRISE SIGNAL                      │
+│  if CE > threshold: write tile summary to BANK (hippocampus)     │
+│  8-gram keys → PERSISTENT INDEX (cross-stream, deterministic)   │
+│  delta levels update at their cadence (working memory)           │
+│  exact layers attend the bank (summary attention)                │
+│  index hits inject retrieved snapshots (shift-invariant)        │
+│  PC loss: the bank read at tile t predicts tile t+k             │
+└──────────────────────────────┬──────────────────────────────────┘
+                               │ (every N steps)
+                               ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                     SLEEP (offline cycle)                        │
+├─────────────────────────────────────────────────────────────────┤
+│  NREM: Knowledge Seeding                                         │
+│  ┌─ bank entries replayed into the delta-rule state              │
+│  ├─ only slow-path parameters train (rest frozen)                │
+│  ├─ loss: the delta read should reproduce the bank content       │
+│  └─ GUARD A: held-out BPB must not rise → else ROLLBACK         │
+│                                                                  │
+│  REM: Dreaming                                                   │
+│  ┌─ cross-domain: pick patches from maximally distant          │
+│  │  index regions, concatenate as seeds                          │
+│  ├─ temperature-sampled continuations                            │
+│  ├─ realized-first grading: keep only completed dreams          │
+│  ├─ CE training on the kept dreams                              │
+│  └─ GUARD B: held-out BPB must improve → else DISCARD dreams    │
+│                                                                  │
+│  COMMIT:                                                         │
+│  ┌─ APPEND kept dreams to the persistent corpus (never replace)  │
+│  ├─ GUARD C: stop at the U-curve's minimum                      │
+│  │  (one round of no improvement = stop)                        │
+│  └─ if consecutive improvement AND data >= 60 B/param:          │
+│     unlock capacity, distil upward (Knowledge Seeding)           │
+│                                                                  │
+│  PRUNING:                                                        │
+│  └─ clear the persistent index's least-recently-used slots       │
+└─────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────┐
+│                    THE VERIFIER (the referee)                    │
+├─────────────────────────────────────────────────────────────────┤
+│  held-out BPB over 8 fixed val docs                              │
+│  one number, reproducible (0.7416 for v6, verified twice)       │
+│  Guards A, B, and C all compare against this number              │
+│  the model never grades itself; real bytes decide               │
+└─────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────┐
+│                 THE HARNESS (research in progress)               │
+├─────────────────────────────────────────────────────────────────┤
+│  the wrapper that amplifies the model beyond its weights:      │
+│  tools, retrieval, structured reasoning, scaffolding              │
+│  the self-improvement loop IS part of the harness               │
+│  (agents researching the full harnessing literature)             │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+### The measured quality (as of 28/11/26)
+
+| model | BPB | CE | what it has |
+|---|---|---|---|
+| v6 (all organs + sleep + PC) | **0.7416** | 0.5140 | persistent index, PC loss, full sleep, 1200 steps |
+| base (window only) | 1.0270 | 0.7119 | the 1200-step baseline |
+| improvement | **0.2854 BPB** (28%) | 0.1979 | continued training + curriculum + sleep + organs |
