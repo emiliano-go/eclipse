@@ -115,3 +115,35 @@ Four families, in increasing cost. Nothing is claimed until the first three pass
 ## Honest novelty statement
 
 Most of PSAM is other people's work: the three gated branches are **NSA** (2502.11089), the entropy patching is **BLT** (2412.09871), the sinks are 2608.28444, the shared pool is **CS-MoE** (2609.22199), the neuron pruning is **TENP** (2606.09885). The unclaimed move is narrow: **attention, compression, retrieval and recurrence all addressed in information units**, with the recurrent state advancing once per patch. That is a composition with one new move, not a new architecture.
+
+## Join verification (250 steps, 8 layers, d=192, 16 held-out docs)
+
+Each join implemented fully and tested alone, then combined. Two defects were
+found and fixed during verification: D was trained with gated depth but
+evaluated with full depth (train/eval mismatch), and B originally mutated a
+parameter in place, breaking autograd.
+
+| join | seed 0 | seed 1 | verdict |
+|---|---|---|---|
+| baseline | 3.1247 | 3.0007 | own spread 0.124 |
+| **A: patch-rate delta memory** | **3.0054** | **2.8439** | **wins both seeds: −0.119, −0.157** |
+| B: read-write workspace | 3.1667 | — | +0.042, inside spread |
+| C: dilution features | 3.1333 | — | +0.009, inside spread |
+| D: entropy-gated depth | 3.1660* | — | +0.041 after the eval fix, inside spread |
+| A+B+C+D | 3.1543 | — | +0.030, inside spread |
+
+*D's first run (3.2272) was invalidated by the train/eval mismatch and is not
+counted; the 3.1660 row is the corrected fair comparison.
+
+**One join survived verification.** The patch-rate delta-rule memory improves
+on the baseline on both paired seeds (−0.119 and −0.157), which is the paired
+comparison this report treats as the minimum standard after the 2.1457
+retraction. The other three joins, and the four-way combination, are inside
+the baseline's own seed spread at this step count, so they are recorded as
+**not distinguishable from zero**, not as failures.
+
+**What A actually is:** a delta-rule memory matrix that is read and written
+once per entropy patch, so its updates are triggered by information events
+rather than by a token counter. It is the "state cost proportional to
+information, not length" claim from HORIZON.md, and it is the only one of
+the four joins with a measurable effect at this scale.
