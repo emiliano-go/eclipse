@@ -526,3 +526,36 @@ The m4gi failure (far-delta −0.0032) was diagnosed as an **untrained pathway**
 
 - The reviewer's **combined ablation** (window / +hierarchy / +bank / +index / +bank+index / full — complementarity vs redundancy).
 - The **memory substitution experiment**: full architecture minus each mechanism in turn, facts planted at 128B / 4K / 64K / 1M distances plus conflicting pairs — producing the map of which mechanism is responsible at each distance. This becomes the capstone evaluation after curriculum training.
+
+## 18. Review 5 — utilization measured, generalization battery run, curriculum qualified
+
+### 18.1 Generalization: the reviewer's "unusually favorable" caution is CONFIRMED
+
+On the 150-step curriculum checkpoint (full_e4), far-copy variants at 4K:
+
+| variant | index hits | far-delta |
+|---|---|---|
+| aligned (the trained case) | 1 | **+0.0118** |
+| **1-byte shifted** | **0** | **−0.0034** |
+| 3 occurrences | 3 | +0.0087 |
+
+A one-byte shift kills the benefit — the tile-aligned curriculum trained a tile-aligned index, exactly as predicted. **This mandates wiring the tested RollingIndex (8-gram, shift-invariant) into the training path** — the module exists and passes its tests; the wiring is the next build step. Multi-occurrence transfers (+0.0087 with 3 hits).
+
+### 18.2 Utilization (the new category) — the hierarchy of memory contribution, measured by inference ablation
+
+Toggling each memory off at inference on the aligned stream:
+
+| memory | CE cost of turning it off | reading |
+|---|---|---|
+| **exact/bank layers** | **+0.1158** (and +0.1196 on the NO-COPY stream) | the bank is the most utilized memory by an order of magnitude — and most of its contribution is to ORDINARY text, not retrieval: summary attention helps general prediction |
+| index | +0.0145 on aligned; 0.0000 on no-copy | repeat-specific, as designed |
+| delta levels | ~0 (grid arms mem4/mem4g) | not utilized at this scale |
+
+Availability ≠ utilization, now measured: the bank carries ten times the index's contribution and works even without repeats; the index carries exactly the repeat case; the levels carry nothing yet. This is the first input to the complementarity question, and it reframes the exact layers — they are not merely retrieval insurance, they are the highest-utilization component in the model.
+
+### 18.3 Adopted from this review
+
+- Curriculum frequency ablation (0/10/30/50/100% at constant budget) — queued after the grid.
+- The generalization battery is built (`geneval.py`, committed) and becomes standard: aligned / shifted / multi-occurrence / no-copy, plus the inference-ablation contribution matrix.
+- Capacity-law caveats adopted verbatim: more key distributions, correlated associations, multiple seeds before anything stronger than "meaningful experimental result" is claimed.
+- The headline experiment (does bank+index+working-memory beat each alone) is answered by the grid's remaining arms plus the curriculum arms, reported as one complementarity table.
