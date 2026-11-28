@@ -22,6 +22,7 @@ sys.path.insert(0, "/home/eclipse/Documents/GitHub/eclipse/src")
 sys.path.insert(0, "/home/eclipse/Documents/GitHub/research/investigate-if-this-model-is-viable/loom")
 from byte_agent.shards import TargetDataset  # noqa: E402
 from v6 import Loom6, PersistentIndex, sample_far_distances  # noqa: E402
+from sleep import FullSleepCycle  # noqa: E402
 from runv4 import plant_random_repeats, make_variant  # noqa: E402
 
 dev = "cuda"
@@ -30,7 +31,7 @@ dev = "cuda"
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt", default="/data/ornith-byte/loom5_graft.pt")
-    ap.add_argument("--steps", type=int, default=600)
+    ap.add_argument("--steps", type=int, default=1200)
     ap.add_argument("--batch", type=int, default=8)
     ap.add_argument("--lr", type=float, default=6e-5)
     ap.add_argument("--pc_weight", type=float, default=0.1)
@@ -84,12 +85,19 @@ def main():
         if st % 50 == 0:
             print(f"  step {st} ce {ce.item():.4f} pc {pc.item():.4f} ({time.time()-t0:.0f}s)",
                   flush=True)
-        # the sleep pass: replay bank entries into the delta state
-        if st > 0 and st % a.sleep_every == 0:
-            mems = model.slow.fresh_mems(a.batch, dev, torch.float32) if model.slow else None
-            if mems and bank_reads:
-                sleep_result = model.sleep_pass(bank_reads, mems, n_replay=a.sleep_replay)
-                print(f"  [sleep] step {st}: {sleep_result}", flush=True)
+        # the FULL sleep cycle: NREM consolidate + REM dream + prune
+        if st > 0 and st % a.sleep_every == 0 and bank_reads:
+            sleeper = FullSleepCycle(model, lr_consolidate=1e-3, lr_dream=3e-4)
+            sleep_result = sleeper.full_cycle(
+                bank_reads, persistent_index=pidx,
+                n_consolidate_steps=4, n_dreams=min(8, len(bank_reads)), top_k=4)
+            cl = sleep_result["consolidation"]["loss"]
+            print(f"  [sleep] step {st}: cons={sleep_result['consolidation']['consolidated']}"
+                  f" loss={cl[0]:.4f}->{cl[-1]:.4f}"
+                  f" dreams={sleep_result['dreaming']['dreamed']}"
+                  f" sel={sleep_result['dreaming']['selected']}"
+                  f" pruned={sleep_result.get('pruning', {}).get('pruned', 0) if sleep_result.get('pruning') else 0}",
+                  flush=True)
     print(json.dumps({"stage": "train_done",
                       "ms_per_step": round((time.time()-t0)*1000/a.steps, 1)}), flush=True)
 
@@ -117,8 +125,31 @@ def main():
             preds = lg[:, 4095:4159].reshape(-1, 260).float()
             targets = s_var[:, 4096:4160].reshape(-1)
             ce_span = float(F.cross_entropy(preds, targets))
-            print(json.dumps({"stage": "far", "variant": name,
+            print(json.dumps({"stage": "far_4k", "variant": name,
                               "ce_span": round(ce_span, 4)}), flush=True)
+
+        # CLOSE-RANGE: within training distances (copy at ~448 bytes back)
+        def make_close(va, phrase, put, distance=512, total=960):
+            buf, i, n = [], 0, 0
+            while n < total:
+                buf.append(torch.as_tensor(va[i % len(va)][0]))
+                n += buf[-1].shape[0]
+                i += 1
+            s = torch.cat(buf)[:total].clone()
+            s[distance:distance+64] = phrase
+            if put:
+                s[64:128] = phrase
+            return s[None].to(dev)
+
+        for name, kwv in [("aligned_close", dict(put=True)),
+                          ("no_copy_close", dict(put=False))]:
+            s_var = make_close(va, phrase, **kwv)
+            lg_c, _ = model(s_var, ids_cpu=s_var.cpu(), persistent_index=pidx)
+            preds_c = lg_c[:, 511:575].reshape(-1, 260).float()
+            targets_c = s_var[:, 512:576].reshape(-1)
+            ce_close = float(F.cross_entropy(preds_c, targets_c))
+            print(json.dumps({"stage": "close_512", "variant": name,
+                              "ce_span": round(ce_close, 4)}), flush=True)
 
     torch.save({"model": model.state_dict(), "arm": "v6_full",
                 "gates": ck.get("gates", {}),
