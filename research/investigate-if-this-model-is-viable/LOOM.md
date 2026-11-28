@@ -1015,3 +1015,18 @@ The synaptic-tagging agent's findings on what has NOT been applied to LM memory:
 3. **Byte LM writing from its own prediction error** — our surprise gate is the first organ-level test; model-level is the gap
 4. **Stream-level scalar neuromodulator gating bank writes** — unpublished (closest are per-token and per-pattern)
 5. **Chunking as memory-unit formation** — chunking exists for compute segmentation, not for memory-unit boundary setting
+
+## 31. The v5 full-spec graft: all five organs ship, neutral-to-positive
+
+| phase | measurement | verdict |
+|---|---|---|
+| 0 identity audit | base CE 0.711865, gated CE 0.711865, max logit diff **0.0** | bit-identical |
+| 1 per-organ alignment (130 steps each) | bank 0.7121, index 0.7121, slow 0.7139, moe 0.7121, zp 0.7119 | **all five neutral, all retained** |
+| 2 joint (550 steps, gates ramped) | val CE **0.5607** | delta -0.1512 |
+| 3 leave-one-out | bank +0.0007, index +0.0000, slow +0.0005, moe +0.0071, zp +0.0105 | **ALL FIVE SHIP** |
+
+Honest decomposition (the agent's own correction): organ-attributable share is the sum of the LOO deltas, **~0.019 nats**; the other ~0.13 nats is the base's own continued training at 0.2x LR for 550 steps. **Correct claim: grafting costs nothing, the assembly is neutral-to-positive.** A base-only control at the same budget is the next required run to claim organ gain.
+
+The smoke run cut slow and moe — at 130 alignment steps, **both pass**. The smoke's cut was a budget artifact, not an architecture verdict.
+
+Four implementation facts: v4's need_z starved the bank (five-arm bank conclusions void); v4's MoE replaced the MLP (v5 keeps both); gates alone are not identity (out-projections must be zeroed); probes need natural content.
