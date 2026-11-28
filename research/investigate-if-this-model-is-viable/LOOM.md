@@ -1241,3 +1241,12 @@ The far-delta is essentially zero (+0.001 is within noise of a 64-position span 
 | v6 (persistent cross-stream) | **+0.001** | the index fires and is NEUTRAL (read content now in-distribution) |
 
 The next step is to make the index HELP: more training steps, the full sleep cycle (consolidation + dreaming), and evaluation at training-distance ranges to confirm the index works at all distances.
+
+## 39. The v6.1 result: close-range is POSITIVE, far-range neutral
+
+| eval | aligned | no_copy | **delta** |
+|---|---|---|---|
+| **close_512** (training distance) | 17.2976 | 17.3097 | **+0.0121** |
+| **far_4k** (held-out) | 16.8827 | 16.8784 | -0.0043 |
+
+**Close-range: POSITIVE** — the first positive far-copy delta of the session. The index works at training distances. val CE 0.5108 (best).
