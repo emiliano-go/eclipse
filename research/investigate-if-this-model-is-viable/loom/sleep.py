@@ -70,6 +70,10 @@ class FullSleepCycle:
                 opt.zero_grad()
                 loss.backward(retain_graph=True)
                 opt.step()
+                # cut the graph chain: the delta state PERSISTS (values) but
+                # must not drag every prior entry's graph into the next
+                # backward (audit F6: O(n^2) compute, 11.5x per-entry growth)
+                mems = [m.detach() for m in mems]
             losses.append(round(total / max(1, len(bank_entries)), 6))
         return {"consolidated": len(bank_entries), "steps": n_steps,
                 "loss": losses}
@@ -151,6 +155,9 @@ class FullSleepCycle:
             persistent_index.seen[~mask] = 0
             if hasattr(persistent_index, 'fp'):
                 persistent_index.fp[~mask] = -1
+            if hasattr(persistent_index, 'age'):
+                # pruned slots' ages go stale otherwise (audit F8)
+                persistent_index.age[~mask] = 0
             return {"pruned": int((~mask).sum().item()), "kept": n_keep}
         return None
 

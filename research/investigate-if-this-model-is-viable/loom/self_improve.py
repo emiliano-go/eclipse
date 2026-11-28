@@ -153,6 +153,41 @@ def bpb_of(model, va, n_docs=8, tail=1024):
     return float(bpb), float(ce), per_doc
 
 
+class _OffsetDocs:
+    """Index-shifted view of a TargetDataset, for locked-canary evals."""
+
+    def __init__(self, va, lo):
+        self.va, self.lo = va, lo
+
+    def __getitem__(self, i):
+        return self.va[i + self.lo]
+
+    def __len__(self):
+        return len(self.va) - self.lo
+
+
+def paired_deltas(pd_before, pd_after, docs=None):
+    """Per-doc paired BPB deltas (after - before), optionally doc-restricted.
+    Between-doc variance is huge; paired differencing removes it (LOOM.md 47)."""
+    bd = {d["doc"]: d["bpb"] for d in pd_before}
+    out = []
+    for d in pd_after:
+        if d["doc"] in bd and (docs is None or d["doc"] in docs):
+            out.append(d["bpb"] - bd[d["doc"]])
+    return out
+
+
+def guard_b_stats(deltas):
+    """(mean, one-sigma lower bound, worst-doc delta, n) for Guard B."""
+    n = len(deltas)
+    if n == 0:
+        return 0.0, 0.0, 0.0, 0
+    arr = np.asarray(deltas)
+    mean = float(arr.mean())
+    sem = float(arr.std(ddof=1) / np.sqrt(n)) if n > 1 else 0.0
+    return mean, mean + sem, float(arr.max()), n
+
+
 # --------------------------------------------------------------------------- #
 # WAKE: a batch of real data, with surprise-gated bank writes
 # --------------------------------------------------------------------------- #
@@ -410,7 +445,21 @@ def main():
                     help="previously committed dreams replayed in each REM finetune")
     ap.add_argument("--dream_corpus", default="/data/ornith-byte/dreams/corpus.pt")
     ap.add_argument("--out", default="/data/ornith-byte/self_improve_results.json")
-    ap.add_argument("--n_docs", type=int, default=8)
+    ap.add_argument("--n_docs", type=int, default=32,
+                    help="dev pool for guard verdicts; 8 is noise-limited at "
+                         "the 0.01 BPB scale (LOOM.md 46/47)")
+    ap.add_argument("--guard_eps", type=float, default=0.005,
+                    help="Guard B accepts only if the paired-mean lower bound "
+                         "beats -eps (0 accepts pure noise)")
+    ap.add_argument("--worst_tol", type=float, default=0.005,
+                    help="Guard B worst-doc tolerance: no single dev doc may "
+                         "regress beyond this (blocks memorize-a-few Goodhart)")
+    ap.add_argument("--canary_docs", type=int, default=16)
+    ap.add_argument("--canary_every", type=int, default=10)
+    ap.add_argument("--nrem", action=argparse.BooleanOptionalAction, default=False,
+                    help="NREM consolidation is DESTRUCTIVE at every lr (read_proj "
+                         "wrecks; Guard A rolled back 100% of cycles). Off by "
+                         "default; gains come from WAKE and REM (LOOM.md 47.1)")
     ap.add_argument("--min_delta", type=float, default=0.0,
                     help="Guard C needs at least this much BPB improvement to continue")
     ap.add_argument("--budget_sec", type=float, default=840.0,
@@ -479,6 +528,11 @@ def main():
     guard_a_rollbacks = 0
     guard_b_keeps = 0
     guard_b_discards = 0
+    pool = list(range(a.n_docs))
+    halves = [set(pool[: a.n_docs // 2] or pool),
+              set(pool[a.n_docs // 2:] or pool)]
+    canary_lo = a.n_docs  # locked: NEVER used in any accept/reject
+    canary_ref = None
 
     for cyc in range(1, a.cycles + 1):
         elapsed = time.time() - t_start
@@ -497,7 +551,7 @@ def main():
         # ---- 4. WAKE ----
         bank_entries = wake_phase(model, pidx, tr, rng, a.wake_steps, a.wake_lr,
                                   a.batch, a.seq_len, a.pc_weight, a.surprise_frac)
-        bpb_wake, ce_wake, _ = bpb_of(model, va, a.n_docs)
+        bpb_wake, ce_wake, _pd_wake = bpb_of(model, va, a.n_docs)
         emit(phase="wake_bpb", cycle=cyc, bpb=r4(bpb_wake), ce=r4(ce_wake),
              delta_vs_cycle_start=r4(bpb_wake - bpb_cycle_start))
 
@@ -505,7 +559,16 @@ def main():
         bpb_before_sleep = bpb_wake
 
         # ---- 5a. NREM: consolidate the bank into the delta state ----
-        if not bank_entries:
+        if not a.nrem:
+            emit(phase="nrem", cycle=cyc, consolidated=0, steps=0,
+                 note="NREM disabled by default: destructive at every lr "
+                      "(LOOM.md 47.1); gains come from WAKE and REM")
+            bpb_nrem = bpb_before_sleep
+            nrem_loss = []
+            bpb_after_a = bpb_before_sleep
+            emit(phase="guard_a", cycle=cyc, verdict="skipped",
+                 action="NREM off; pre-sleep weights kept")
+        elif not bank_entries:
             emit(phase="nrem", cycle=cyc, consolidated=0, steps=0,
                  note="no bank entries kept; consolidation skipped")
             bpb_nrem = bpb_before_sleep
@@ -524,8 +587,8 @@ def main():
                  bpb_before=r4(bpb_before_sleep), bpb_after=r4(bpb_nrem),
                  sec=r4(time.time() - t_n))
 
-        # ---- GUARD A ----
-        if bpb_nrem > bpb_before_sleep:
+        # ---- GUARD A ---- (only reached when NREM ran)
+        if a.nrem and bpb_nrem > bpb_before_sleep:
             restore(model, pre_sleep_state)
             guard_a_rollbacks += 1
             bpb_after_a = bpb_before_sleep
@@ -533,7 +596,7 @@ def main():
                  bpb_before=r4(bpb_before_sleep), bpb_after=r4(bpb_nrem),
                  delta=r4(bpb_nrem - bpb_before_sleep),
                  action="restored pre-sleep weights; consolidation discarded")
-        else:
+        elif a.nrem:
             bpb_after_a = bpb_nrem
             emit(phase="guard_a", cycle=cyc, verdict="pass",
                  bpb_before=r4(bpb_before_sleep), bpb_after=r4(bpb_nrem),
@@ -541,7 +604,8 @@ def main():
 
         # ---- 5b. REM: cross-domain dreams, score, fine-tune ----
         n1_state = snapshot(model)  # the "N1" weights Guard B may fall back to
-        bpb_n1 = bpb_after_a
+        bpb_n1, _, pd_n1 = bpb_of(model, va, a.n_docs)
+        active = halves[(cyc - 1) % 2]  # verdict half; roles swap each cycle
         t_r = time.time()
         prefixes, dream_meta = build_dream_prefixes(
             model, pidx, tr, rng, a.n_dreams, a.patch_len, a.n_cand)
@@ -586,16 +650,24 @@ def main():
              replayed=len(replay), corpus_before=corpus_before,
              finetune_steps=ft["steps"], ft_ce_first=ft["ce_first"],
              ft_ce_last=ft["ce_last"])
-        bpb_rem, _, _ = bpb_of(model, va, a.n_docs)
+        bpb_rem, _, pd_rem = bpb_of(model, va, a.n_docs)
 
         # ---- GUARD B ----
-        if bpb_rem < bpb_n1:
+        # verifier-resistant (LOOM.md 47): paired per-doc deltas on the
+        # ACTIVE HALF only; accept iff the paired-mean lower bound beats
+        # -guard_eps AND no single doc regresses beyond worst_tol.
+        deltas = paired_deltas(pd_n1, pd_rem, docs=active)
+        d_mean, d_lb, d_worst, d_n = guard_b_stats(deltas)
+        guard_b_pass = (d_lb < -a.guard_eps) and (d_worst <= a.worst_tol)
+        if guard_b_pass:
             guard_b_keeps += 1
             bpb_after_b = bpb_rem
             keep_dreams = [dreams[i].detach().cpu() for i in sorted(selected)]
             emit(phase="guard_b", cycle=cyc, verdict="keep",
                  bpb_before=r4(bpb_n1), bpb_after=r4(bpb_rem),
-                 delta=r4(bpb_rem - bpb_n1), action="kept dreams and their finetune")
+                 delta=r4(bpb_rem - bpb_n1), action="kept dreams and their finetune",
+                 paired_mean=r4(d_mean), paired_lb=r4(d_lb),
+                 worst_doc=r4(d_worst), verdict_docs=d_n)
         else:
             guard_b_discards += 1
             restore(model, n1_state)
@@ -604,7 +676,24 @@ def main():
             emit(phase="guard_b", cycle=cyc, verdict="discard",
                  bpb_before=r4(bpb_n1), bpb_after=r4(bpb_rem),
                  delta=r4(bpb_rem - bpb_n1),
-                 action="restored N1 weights; dreams discarded")
+                 action="restored N1 weights; dreams discarded",
+                 paired_mean=r4(d_mean), paired_lb=r4(d_lb),
+                 worst_doc=r4(d_worst), verdict_docs=d_n)
+
+        # ---- locked canary: the Goodhart alarm (LOOM.md 47) ----
+        # NEVER used in accept/reject; its drift vs dev is the overfit alarm.
+        if cyc % a.canary_every == 0 or cyc == 1:
+            c_bpb, _c_ce, _ = compute_bpb(model, _OffsetDocs(va, canary_lo),
+                                          a.canary_docs, 1024)
+            c_bpb = float(c_bpb)
+            if canary_ref is None:
+                canary_ref = c_bpb
+            emit(phase="canary", cycle=cyc, bpb=r4(c_bpb),
+                 canary_drift=r4(c_bpb - canary_ref),
+                 dev_bpb=r4(bpb_after_b),
+                 dev_canary_gap=r4((bpb_after_b - bpb_ref)
+                                   - (c_bpb - canary_ref)),
+                 note="locked set; growing dev-vs-canary gap = Goodhart alarm")
 
         # ---- 5c. COMMIT ----
         if keep_dreams:
