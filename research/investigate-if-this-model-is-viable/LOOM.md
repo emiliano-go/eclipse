@@ -1250,3 +1250,27 @@ The next step is to make the index HELP: more training steps, the full sleep cyc
 | **far_4k** (held-out) | 16.8827 | 16.8784 | -0.0043 |
 
 **Close-range: POSITIVE** — the first positive far-copy delta of the session. The index works at training distances. val CE 0.5108 (best).
+
+## 40. The small-model question: do we really need 1B?
+
+### 40.1 The v6.1 close-range positive result
+
+The v6.1 run (1200 steps, FullSleepCycle, close+far evaluation):
+- **close_512 delta: +0.0121** — the index helps at training distances (the first positive far-copy delta of the session)
+- far_4k delta: -0.0043 — the distance gap persists at the held-out 4K
+- val CE: 0.5108 (best) — the model is the best it has been
+- PC loss: 0.51 → 0.05 (the bank carries information forward)
+
+**The memory mechanism works at training distances.** The distance extrapolation (1K → 4K) is the remaining obstacle.
+
+### 40.2 The parameter-efficiency argument (research in progress)
+
+The user's intuition — that smaller models can be made smarter through better weights, better training, or architectural tricks — is supported by:
+
+1. **Looped GPT-BERT** (2609.09691): a small parameter set, repeatedly applied, matches larger models when data is limited. BabyLM 2026 setting.
+2. **Chinchilla** (2203.15556): most models are UNDERTRAINED — too many params, too little data. For a fixed compute budget, a smaller model trained on more data is better.
+3. **QuRating** (2402.09739): selecting high-quality data matters more than adding parameters.
+4. **Sleep-time compute** (2504.13171): 5x less test-time compute for the same accuracy; +13-18% on stateful tasks. The small model can match a larger one with extra offline processing.
+5. **Test-time scaling** (2607.09438, 2608.25761): self-consistency, beam search, and describe-then-reason reliably improve small models' reasoning.
+
+The scaling-agent's full findings will complete this section.
