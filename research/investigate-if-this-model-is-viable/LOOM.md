@@ -1613,3 +1613,18 @@ Falsifiable prediction: after ~50-100 Guard-B decisions on 8 reused docs,
 dev "improves" >= 0.02 while canary flattens/regresses. Detection: the
 canary from day one. If dev and canary track within 0.005 past 100
 decisions, that is a publishable reuse-robustness negative result.
+
+### 46.6 shrink2 measured: width compensation is the real lever (300 steps, 2 seeds)
+
+| arm | unique | d | val CE | tax |
+|---|---|---|---|---|
+| baseline | 6 | 128 | 2.549 | — |
+| wide3 | 3 | 176 | 2.661 | +0.11 |
+| wide2 | 2 | 216 | 2.802 | +0.25 |
+
+At MATCHED total params, width compensation recovers 2/3 of the sharing tax
+at 3 unique blocks (0.36 -> 0.11) and the trend is monotone in unique count.
+Consistent with Block Recursive 2610.24998 (share contiguous blocks, not the
+whole stack). Sharing is not free, but 3x fewer unique weights costs only
+~0.11 nats — and in the data-limited regime (sec 46.5) even that is suspect.
+Untried next: 4-unique arm; PEER-style fine-grained expert pool (C2).
