@@ -26,12 +26,14 @@ CONTEXT = 7
 class Store:
     """Superposition memory: M = sum of k v^T, read back as M^T k."""
 
-    def __init__(self, d: int = 512, seed: int = 0, decay: float = 0.0):
+    def __init__(self, d: int = 512, seed: int = 0, decay: float = 0.0,
+                 context: int = CONTEXT):
         if d % WINDOW:
             raise ValueError(f"d={d} must divide into {WINDOW} equal slots")
         self.d = d
         self.slot = d // WINDOW
         self.decay = decay
+        self.context = context
         g = torch.Generator().manual_seed(seed)
         # one fixed permutation per byte value, and the vector keys act on
         self.perm = torch.stack([torch.randperm(d, generator=g) for _ in range(BYTES)])
@@ -42,8 +44,8 @@ class Store:
 
     def key(self, context: bytes) -> torch.Tensor:
         """Unitary key from the CONTEXT bytes before a window, newest applied last."""
-        if len(context) != CONTEXT:
-            raise ValueError(f"key needs {CONTEXT} bytes, got {len(context)}")
+        if len(context) != self.context:
+            raise ValueError(f"key needs {self.context} bytes, got {len(context)}")
         k = self.base.clone()
         for b in context:
             k = k[self.perm[b]]
