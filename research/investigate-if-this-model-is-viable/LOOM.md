@@ -1818,10 +1818,18 @@ distribution word salad.
 
 | decoder | self_nats | distinct-4 | max byte run |
 |---|---|---|---|
-| greedy | 0.1532 | 0.554 | 2 |
-| top-k 16, T 0.9 | 0.340 | 0.567 | 3 |
-| top-k 16 + rep-penalty | 1.001 | 0.943 | 2 |
-| top-k 16 + no-repeat-4gram | 1.441 | 1.000 | 2 |
+| greedy | 0.074 | 0.478 | 1 |
+| top-k 8, T 0.8 | 0.372 | 0.597 | 5 |
+| top-k 16, T 0.9 | 0.356 | 0.728 | 5 |
+| **top-k 16, T 1.0** | **0.473** | 0.643 | 3 |
+| top-k 32, T 1.0 | 0.397 | 0.621 | 12 |
+| top-k 64, T 1.05 | 0.871 | 0.837 | 3 |
+| top-k 16 + rep-penalty | 0.614 | 0.834 | 7 |
+| top-k 16 + no-repeat-4gram | 1.576 | 1.000 | 2 |
+
+real held-out text = 0.4996. The best setting is top-k 16 at T 1.0: typicality
+within 0.03 nats of real text with a 3-byte max run. Greedy collapses to 0.07
+(degenerate self-prediction); penalties overshoot to 0.6-1.6 (word salad).
 
 Greedy is far BELOW real text: the model finds its own greedy output almost
 perfectly predictable, which is exactly what a repetition loop looks like
