@@ -1,0 +1,265 @@
+"""Does an exact 8-gram cue table carry recall across a context far larger than
+any attention window, and does the cost of a lookup grow with that context?
+
+The table maps the eight bytes before a position to the byte at it. Recall is
+therefore one lookup per byte: cue the eight bytes ending just before the fact,
+read the stored byte, append it, cue again with the eight bytes that now
+include it, and the stored continuation threads out one byte at a time. Every
+byte recovered is one found by a constant-time lookup at an arbitrary distance,
+with no forward pass and no attention.
+
+Two things decide whether that is worth anything, and neither is assumed here.
+
+Depth. A fact 40 MB from where the model is decoding has to be as reachable as
+one 40 KB away, or the whole idea collapses into a sliding window with extra
+steps. The index is given eight bytes and never the query position, so it
+cannot know the depth; the arms below differ only in where the fact sits.
+
+Cue uniqueness. The index sees eight bytes and nothing else, so if the same
+eight bytes precede two different facts the most recent one wins and the others
+are unreachable. That is a property of the text, not of the index, and it is
+measured rather than argued: one arm gives each fact a rare key, the other a
+common name that English prose already repeats.
+
+Run:
+    "$PY" bench_needle.py --sizes 1 4 16 64 --needles 96
+"""
+import argparse
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+
+W = 8
+MASK = (1 << (8 * W)) - 1
+WIKI = "/data/ornith-byte/text/simplewiki_20231101.txt"
+BANDS = [(0, 64 * 1024), (64 * 1024, 1024 * 1024), (1024 * 1024, 8 * 2**20),
+         (8 * 2**20, 1 << 40)]
+
+# Keys whose final eight bytes are rare in English prose, and keys whose final
+# eight bytes are not. "Zephyr is " occurs about once in a corpus; "John is "
+# occurs thousands of times, so the arms differ only in whether the cue
+# identifies the fact it precedes.
+RARE = ["Zephyr", "Quillon", "Marchetti", "Vasquez", "Oyelaran", "Halvorsen",
+        "Tarkovsky", "Belanger", "Nakashima", "Drogheda", "Ferreira",
+        "Lindqvist", "Okonkwo", "Petrossian", "Sandoval", "Wojciech"]
+COMMON = ["John", "James", "Mary", "Robert", "David", "William", "Richard",
+          "Joseph", "Thomas", "Charles", "Michael", "George", "Edward",
+          "Henry", "Peter", "Paul"]
+
+
+def cue_ints(buf: np.ndarray, w: int = W) -> np.ndarray:
+    """Rolling w-byte window as uint64, one per position, oldest byte highest.
+
+    w shifts over the whole array, not w passes over bytes: at 64 MB the
+    difference is a few seconds against several minutes.
+    """
+    n = len(buf) - w + 1
+    b = buf.astype(np.uint64)
+    v = np.zeros(n, dtype=np.uint64)
+    for i in range(w):
+        v <<= np.uint64(8)
+        v |= b[i:i + n]
+    return v
+
+
+def cue_at(buf: np.ndarray, pos: int) -> int:
+    """The uint64 cue of the w bytes ending at ``pos`` (exclusive)."""
+    out = 0
+    for byte in buf[pos - W:pos]:
+        out = ((out << 8) | int(byte)) & MASK
+    return out
+
+
+def build(buf: np.ndarray):
+    """Sorted cue table: the byte that followed each cue, and where it sat.
+
+    Sorting on the cue turns a lookup into a binary search. Ties resolve to the
+    rightmost occurrence, which is last-write-wins: the most recent occurrence
+    of a cue answers and older ones are shadowed.
+    """
+    keys = cue_ints(buf)
+    # There is one cue per position, but the last one has no byte after it, so
+    # the value array is one shorter than the cue array. Trimming the cues to
+    # the values, rather than the other way round, is what keeps cue k paired
+    # with the byte that followed it; letting numpy slice silently would shift
+    # every pair by one and make the table look perfect.
+    n = len(buf) - W
+    keys = keys[:n]
+    vals = buf[W:W + n].copy()
+    del buf
+    order = np.argsort(keys, kind="stable")
+    sk = keys[order]
+    sv = vals[order]
+    sp = order.astype(np.int32)
+    del keys, vals, order
+    return sk, sv, sp
+
+
+def lookup(sk, sv, sp, cue: int):
+    """Rightmost occurrence of ``cue`` as (byte, source position)."""
+    i = int(np.searchsorted(sk, np.uint64(cue), side="right")) - 1
+    if i < 0 or int(sk[i]) != int(cue):
+        return None, None
+    return int(sv[i]), int(sp[i])
+
+
+def thread(sk, sv, sp, cue: int, length: int):
+    """Read ``length`` bytes forward by cueing on what was just read."""
+    got = []
+    src = None
+    for _ in range(length):
+        byte, p = lookup(sk, sv, sp, cue)
+        if byte is None:
+            break
+        if src is None:
+            src = p
+        got.append(byte)
+        cue = ((cue << 8) | byte) & MASK
+    return bytes(got), src
+
+
+ALPHA = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def make_token(rng, n: int = 8) -> bytes:
+    """A token of letters and digits that prose cannot have contained.
+
+    Built from an index array rather than from ``bytes(rng.choice(...))``:
+    numpy hands back int64, and ``bytes()`` over an int array writes eight
+    little-endian bytes per element, so the token would be mostly NULs and
+    every chained lookup after the first would miss for the wrong reason.
+    """
+    idx = rng.integers(0, len(ALPHA), n)
+    return bytes(ALPHA[i] for i in idx)
+
+
+def random_names(rng, n: int, length: int = 6):
+    """Distinct nonsense keys, so no cue collides with corpus text."""
+    out = set()
+    while len(out) < n:
+        out.add("".join(chr(65 + int(d)) for d in rng.integers(0, 26, length)))
+    return sorted(out)
+
+
+def plant(hay: bytearray, base: bytes, names, rng):
+    """Insert '<name> is <TOKEN>.' at evenly spaced depths.
+
+    Depths are the point: the facts are spread from the last kilobyte to the
+    far end of the haystack, so recovery can be read per band rather than as a
+    single average that hides a distance effect.
+    """
+    facts = []
+    step = max(1, len(hay) // (len(names) + 1))
+    for i, name in enumerate(names):
+        for _ in range(64):
+            tok = make_token(rng)
+            if tok not in base:
+                break
+        text = (" %s is " % name).encode()
+        at = step * (i + 1)
+        ins = text + tok + b"."
+        hay[at:at + len(ins)] = ins
+        facts.append({"name": name, "token": tok,
+                      "cue_at": at + len(text),
+                      "token_at": at + len(text)})
+    return facts
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--sizes", type=int, nargs="+", default=[1, 4, 16, 64],
+                    help="haystack size in MB")
+    ap.add_argument("--needles", type=int, default=96)
+    ap.add_argument("--offset", type=int, default=0)
+    ap.add_argument("--out", default="/tmp/needle.json")
+    a = ap.parse_args()
+
+    rng = np.random.default_rng(0)
+    rows = []
+    for mb in a.sizes:
+        size = mb * 2**20
+        base = Path(WIKI).read_bytes()[a.offset:a.offset + size]
+
+        for arm, pool in (("unique", None), ("rare", RARE), ("common", COMMON)):
+            # The rare arm gives every fact its own key. The common arm reuses
+            # sixteen names, so four facts share each cue and the table can
+            # serve only the most recent of them; that is the failure the arm
+            # exists to measure, and suffixing the names to keep them distinct
+            # would hide it.
+            if pool is None:
+                # Keys no corpus can already contain, so a failed lookup can
+                # only be a miss and never a shadowing: this arm isolates
+                # distance by removing the collision variable entirely.
+                names = random_names(rng, a.needles)
+            else:
+                names = [pool[i % len(pool)] + ("" if i < len(pool) or arm == "common"
+                                                else "%d" % i)
+                         for i in range(a.needles)]
+            hay = bytearray(base)
+            facts = plant(hay, base, names, rng)
+            hayb = np.frombuffer(bytes(hay), dtype=np.uint8)
+
+            t0 = time.perf_counter()
+            sk, sv, sp = build(hayb)
+            build_s = time.perf_counter() - t0
+
+            per_band = {b: [0, 0] for b in BANDS}
+            ok = first_ok = right_place = miss = reachable = 0
+            occs = []
+            depths = []
+            t0 = time.perf_counter()
+            for f in facts:
+                cue = cue_at(hayb, f["cue_at"])
+                got, src = thread(sk, sv, sp, cue, len(f["token"]))
+                # Every occurrence of the cue is already in the table; the only
+                # thing that discards them is reading the rightmost one. This
+                # counts how often the fact's own occurrence is still present,
+                # which is the ceiling for any read rule that can tell
+                # occurrences apart.
+                lo = int(np.searchsorted(sk, np.uint64(cue), side="left"))
+                hi = int(np.searchsorted(sk, np.uint64(cue), side="right"))
+                occs.append(hi - lo)
+                reachable += bool(np.any(sp[lo:hi] == f["token_at"] - W))
+                depth = size - f["token_at"]
+                depths.append(depth)
+                band = next((b for b in BANDS if b[0] <= depth < b[1]), BANDS[-1])
+                per_band[band][1] += 1
+                if not got:
+                    miss += 1
+                    continue
+                first_ok += got[:1] == f["token"][:1]
+                if got == f["token"]:
+                    ok += 1
+                    right_place += src == f["token_at"] - W
+                    per_band[band][0] += 1
+            lookup_s = time.perf_counter() - t0
+
+            n = len(facts)
+            row = {
+                "mb": mb, "arm": arm, "needles": n,
+                "recovered": ok, "recovered_frac": round(ok / n, 4),
+                "first_byte_frac": round(first_ok / n, 4),
+                "found_exact_occurrence_frac": round(right_place / n, 4),
+                "miss_frac": round(miss / n, 4),
+                "reachable_frac": round(reachable / n, 4),
+                "occurrences_median": int(np.median(occs)) if occs else None,
+                "depth_kb_median": round(float(np.median(depths)) / 1024, 1),
+                "by_depth": {"%d-%d" % b: (round(h / t, 3) if t else None,
+                                           t) for b, (h, t) in per_band.items()},
+                "index_entries": int(len(sk)),
+                "index_mb": round(len(sk) * 13 / 2**20, 1),
+                "build_s": round(build_s, 2),
+                "us_per_lookup": round(1e6 * lookup_s / max(1, n * W), 2),
+            }
+            rows.append(row)
+            print(json.dumps(row), flush=True)
+            del sk, sv, sp, hay
+
+    Path(a.out).write_text(json.dumps(rows, indent=1))
+    print("wrote", a.out)
+
+
+if __name__ == "__main__":
+    main()

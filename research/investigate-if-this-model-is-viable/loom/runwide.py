@@ -75,6 +75,12 @@ def main():
     ap.add_argument("--repeat_frac", type=float, default=0.3)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--init", default="", help="checkpoint to start from")
+    ap.add_argument("--init_strict", type=int, default=1,
+                    help="load --init with strict key matching. A lean "
+                         "checkpoint has no organ parameters, so starting the "
+                         "full arm from one needs 0: the organ weights keep "
+                         "their construction-time values instead of the load "
+                         "failing.")
     ap.add_argument("--arm", default="full", choices=sorted(ARM_OVERRIDES))
     ap.add_argument("--train_dir", default="/data/ornith-byte/targets/train-full")
     ap.add_argument("--val_dir", default="/data/ornith-byte/targets/val-full")
@@ -125,7 +131,7 @@ def main():
         # optimiser state: the point is a new corpus distribution, not a
         # resumption of the same stream.
         prev = torch.load(a.init, map_location=dev, weights_only=False)
-        model.load_state_dict(prev["model"])
+        model.load_state_dict(prev["model"], strict=bool(a.init_strict))
         print("initialised from %s (steps %s val_ce %s)"
               % (a.init, prev.get("steps"), prev.get("val_ce")), flush=True)
     pidx = PersistentIndex(table_bits=18, d=a.d, device=dev)
