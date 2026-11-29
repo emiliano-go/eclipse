@@ -54,6 +54,8 @@ def main():
     ap.add_argument("--d", type=int, default=192)
     ap.add_argument("--layers", type=int, default=8)
     ap.add_argument("--tile", type=int, default=1024)
+    ap.add_argument("--window", type=int, default=0,
+                    help="attention reach in keys; 0 keeps the constructor default")
     ap.add_argument("--seq", type=int, default=1024,
                     help="bytes per training sample. A sample only exercises "
                          "the cross-tile organs (bank, slow read vector, zp "
@@ -120,7 +122,11 @@ def main():
     heads = max(1, a.d // 32)
     arm = dict(ARMS["full"])
     arm.update(ARM_OVERRIDES[a.arm])
-    model = Loom6(d=a.d, layers=a.layers, heads=heads, tile=a.tile, **arm).to(dev)
+    arm_kw = dict(arm)
+    if a.window:
+        arm_kw["window"] = a.window
+    model = Loom6(d=a.d, layers=a.layers, heads=heads, tile=a.tile,
+                  **arm_kw).to(dev)
     if a.arm == "smallmoe":
         # keep the routed-expert path, pay a quarter of its arithmetic: two
         # experts with a 2d hidden instead of four with 4d.
