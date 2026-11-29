@@ -29,6 +29,7 @@ import torch.nn as nn
 sys.path.insert(0, "/home/eclipse/Documents/GitHub/eclipse/src")
 sys.path.insert(0, "/home/eclipse/Documents/GitHub/research/investigate-if-this-model-is-viable/loom")
 from v5 import Loom5  # noqa: E402
+from v2 import TILE   # noqa: E402
 
 
 class PersistentIndex:
@@ -142,7 +143,10 @@ class Loom6(Loom5):
         keys[:, :min(7, T)] = -1
         return keys
 
-    def forward(self, ids, ids_cpu=None, ent=None, persistent_index=None):
+    def forward(self, ids, ids_cpu=None, ent=None, persistent_index=None,
+                sink=None):
+        """sink=(t0, t1, logits_tile) scores a tile and releases it, for
+        prefill long enough that retaining every logit would not fit."""
         B, T = ids.shape
         dev = ids.device
         read_vec = torch.zeros(B, self.d, device=dev)
@@ -176,14 +180,20 @@ class Loom6(Loom5):
                 idx_add = g_idx * torch.tanh(self.idx_proj(raw)) * gate * seen
                 x = x + idx_add
             pos = torch.arange(t0, t1, device=dev)
-            hs = []
-            newkv = []
-            for li, blk in enumerate(self.blocks):
-                x, k, v = blk(x, pos, wbufs[li][0], wbufs[li][1],
-                              bank=bank, pool=self.pool, layer=li,
-                              g_bank=g.get("bank", zero), g_moe=g.get("moe", zero))
-                hs.append(x)
-                newkv.append((k, v))
+            # n_passes > 1 is inference-time "thinking": the same block stack is
+            # applied again to the same hidden state with the same window KV, so
+            # each byte costs more serial compute and no parameter is added.
+            # Default 1 leaves every existing run bit-identical.
+            npass = int(getattr(self, "n_passes", 1))
+            for _pass in range(npass):
+                hs = []
+                newkv = []
+                for li, blk in enumerate(self.blocks):
+                    x, k, v = blk(x, pos, wbufs[li][0], wbufs[li][1],
+                                  bank=bank, pool=self.pool, layer=li,
+                                  g_bank=g.get("bank", zero), g_moe=g.get("moe", zero))
+                    hs.append(x)
+                    newkv.append((k, v))
             for li, (k, v) in enumerate(newkv):
                 wk_buf, wv_buf = wbufs[li]
                 wk = torch.cat([wk_buf, k], dim=2) if wk_buf is not None else k
@@ -191,7 +201,10 @@ class Loom6(Loom5):
                 if wk.shape[2] > 128:
                     wk, wv = wk[:, :, -128:], wv[:, :, -128:]
                 wbufs[li] = (wk, wv)
-            outs.append(x)
+            if sink is None:
+                outs.append(x)
+            else:
+                sink(t0, t1, torch.nn.functional.linear(self.norm(x), self.emb.weight))
             need_z = (self.slow is not None or self.pool is not None
                       or self.zp_w is not None or self.use_index)
             if need_z:
@@ -210,11 +223,37 @@ class Loom6(Loom5):
             if self.slow is not None:
                 read_vec = self.slow.step(z, mems, ti)
             if self.use_index and persistent_index is not None and z is not None and t1 - t0 >= 8:
-                nk = t1 - t0 - 7
-                wk = keys[:, t0 + 7:t1]
-                zs = z.detach().unsqueeze(1).expand(B, nk, self.d).reshape(-1, self.d)
+                # The index keys on the following 8-gram and stores one summary
+                # per reference tile, so a block wider than TILE has to build
+                # one summary per TILE-wide stretch. Broadcasting the block
+                # summary over every key would let a single vector stand for 8
+                # or 64 different passages, which is a different index, not a
+                # faster one. At TILE the branch below reproduces the old path
+                # exactly, including its admission rule: a reference tile stores
+                # positions 7..TILE-1 and skips its first seven, because those
+                # seven are the ones whose leading context sits in the previous
+                # tile.
+                local = torch.arange(t1 - t0, device=dev)
+                keep = (local % TILE) >= 7
+                if (t1 - t0) % TILE == 0 and hs:
+                    nsub = (t1 - t0) // TILE
+                    sub = [hh.view(B, nsub, TILE, self.d).mean(dim=2) for hh in hs]
+                    if self.zp_w is not None:
+                        w = torch.softmax(self.zp_w, dim=0)
+                        z_sub = sum(w[l] * sub[l] for l in range(len(sub)))
+                    else:
+                        z_sub = sub[-1]
+                    zs = torch.tanh(z_sub)[:, (local // TILE)[keep]].reshape(-1, self.d)
+                else:
+                    nsel = int(keep.sum())
+                    zs = z.detach().unsqueeze(1).expand(B, nsel, self.d).reshape(-1, self.d)
+                wk = keys[:, t0:t1][:, keep]
                 persistent_index.store(wk.reshape(-1), zs)
 
+        if sink is not None:
+            # Long prefill scores each tile and drops it, so a multi-mebibyte
+            # stream does not hold sequence x vocabulary activations at once.
+            return None, bank_reads
         h = torch.cat(outs, dim=1)
         logits = torch.nn.functional.linear(self.norm(h), self.emb.weight)
         return logits, bank_reads

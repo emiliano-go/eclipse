@@ -24,6 +24,10 @@ from torch.utils.checkpoint import checkpoint
 sys.path.insert(0, "/home/eclipse/Documents/GitHub/eclipse/src")
 from byte_agent.model import RMSNorm, SwiGLU  # noqa: E402
 
+TILE = 64   # the reference tile. Mask rows anchor to it, so a query block
+            # wider than one tile has to reproduce what that many separate
+            # TILE-wide tiles would have computed.
+
 
 class OnFlyRoPE(nn.Module):
     def __init__(self, head_dim, theta=10_000.0):
@@ -120,15 +124,37 @@ class LoomBlock(nn.Module):
     _mask_cache = {}
 
     def _attn_mask(self, T, K, device):
-        """Causal mask cached by (T, K, device) — the same mask is rebuilt
-        8 layers x 16 tiles = 128 times per forward without this."""
-        key = (T, K, str(device))
+        """Visibility mask cached by (T, K, device, sinks, window) — the same
+        mask is rebuilt 8 layers x 16 tiles = 128 times per forward without it.
+
+        At T == TILE this is the original rule: every sink, every carried key,
+        then causal within the tile. At T > TILE (a supertile) the triangle is
+        no longer the whole story, because rows keep their TILE anchoring: the
+        query at row i sits in tile a = TILE*floor(i/TILE) and saw, at that
+        point of the reference forward, the window [a - window, i]. The carried
+        buffer is exactly the previous `window` keys, so the same bound covers
+        carried and in-block keys alike; only the sinks are unconditional.
+        Dropping the bound on the carried region silently exposes up to `window`
+        bytes too far back and costs about half a nat of cross entropy, so it is
+        not a simplification that can be made quietly.
+        """
+        key = (T, K, str(device), self.sinks, self.window)
         m = type(self)._mask_cache.get(key)
         if m is None:
-            idx = torch.arange(T, device=device)
-            causal = idx[None, :] <= idx[:, None]
-            fixed = torch.ones(T, K - T, dtype=torch.bool, device=device)
-            m = torch.cat([fixed, causal], dim=1)[None, None]
+            j = torch.arange(K, device=device)
+            if T <= TILE:
+                idx = torch.arange(T, device=device)
+                causal = idx[None, :] <= idx[:, None]
+                fixed = torch.ones(T, K - T, dtype=torch.bool, device=device)
+                m = torch.cat([fixed, causal], dim=1)
+            else:
+                i = torch.arange(T, device=device)
+                q = j - (K - T)                     # carried at [-bw, -1]
+                anchor = TILE * (i // TILE)
+                m = ((q[None, :] <= i[:, None])
+                     & (q[None, :] >= anchor[:, None] - self.window))
+                m = m | (j < self.sinks)[None, :]
+            m = m[None, None]
             type(self)._mask_cache[key] = m
         return m
 

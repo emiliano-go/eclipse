@@ -1,50 +1,43 @@
-"""Does a 512-byte supertile reproduce the 64-byte model, and how fast is it?
+"""Does a wider query block reproduce the 64-byte reference, and what does it cost?
 
-Two stages, kept apart on purpose.
+Three checks, kept apart because they answer different questions.
 
-Stage A fixes everything except tensor shape: slow memory, expert pool, index
-and bank are switched off, so what remains is embeddings, RoPE, the banded
-attention, the MLP and the norm. If the larger tensor executes the same local
-computation, the logits must agree to floating-point noise. This is the only
-stage where exactness is even claimable, because every organ is causal in the
-tile index and stage A removes them.
+A. Exactness. Slow memory, pool, index and bank off, so what remains is
+   embeddings, RoPE, banded attention, the MLP and the norm. If a wide block
+   runs the same local computation, its logits must match the 64-byte arm to
+   floating-point noise. This is the only place exactness is claimable, because
+   every organ advances on the tile clock and A removes them.
 
-Stage B puts the organs back and coarsens only what cannot stay: the slow read
-vector and the bank now advance once per 512 bytes instead of once per 64. That
-is the one intentional behavioural change, and its cost in cross entropy is
-reported separately rather than folded into a speed number.
+B. Causality. Changing a byte must not move any earlier logit. A band mask that
+   is wrong backwards would leak the future and flatter the loss, so this is
+   checked at both block widths rather than assumed.
 
-The mask is the part that has to be right. v2.py:122 builds it as
+C. Cost and speed. Warmups first, then several runs with the tile order rotated
+   inside every repetition, and medians reported. A single cold pair orders the
+   two arms and lets allocation and kernel selection bias the ratio; a median of
+   rotated matched pairs does not. The 64-byte arm is measured in this same run,
+   never against a stored baseline.
 
-    every sink  +  every carried key  +  causal within the tile
-
-so the carried buffer is visible in full regardless of distance, and the window
-therefore grows from 129 keys at a tile boundary to 192 at its last position.
-A plain sliding 128 band would be a different model. The supertile mask below
-reproduces the original rule exactly: all sinks, all carried, and in-block keys
-from ``64*floor(i/64) - 128`` through ``i``.
+The visibility rule lives in v2.LoomBlock._attn_mask, not here: a runner that
+loads Loom7 and sets model.tile without importing this file gets the same mask.
 """
 import argparse
 import json
-import math
-import os
+import statistics
 import sys
 import time
 
 import torch
-import torch.nn.functional as F
 
 sys.path.insert(0, "/home/eclipse/Documents/GitHub/eclipse/src")
 sys.path.insert(0, "/home/eclipse/Documents/GitHub/research/investigate-if-this-model-is-viable/loom")
 
 from byte_agent.shards import TargetDataset  # noqa: E402
 from loomloop_fast import load_model  # noqa: E402
-import v2  # noqa: E402
+from v2 import TILE  # noqa: E402
 
 CKPT = "/data/ornith-byte/loom8_v7.pt"
-SUB = 64        # the original tile, which the mask aligns to
-WIN = 128       # carried keys, = the window cap in v6.forward
-SINKS = 4
+SUB = TILE      # the reference tile width
 
 
 def longest_document():
@@ -64,54 +57,25 @@ def longest_document():
     return runs[0]
 
 
-def band_mask(T, K, device, sinks=SINKS):
-    """The original visibility rule, expressed over a T-wide query block.
-
-    K = sinks + carried + T. Write q for a key's position relative to the start
-    of the query block, so carried keys occupy [-bw, -1] and in-block keys
-    [0, T-1]. The original applies exactly one rule to both: query i sees q in
-    [64*floor(i/64) - 128, i]. Its carried buffer is the previous 128 keys and
-    covers the low end of that range by construction, which is why the same
-    bound is right for carried and in-block keys alike. Only the sinks are
-    visible unconditionally.
-
-    Applying the bound to the carried region is not optional: at byte 192 of a
-    block the window starts at 64, and a buffer made unconditionally visible
-    would wrongly expose 0..63 -- the error this function previously had.
-    """
-    fixed = K - T
-    i = torch.arange(T, device=device)
-    j = torch.arange(K, device=device)
-    q = j - fixed                       # [-bw-sinks, T-1]; sinks come first
-    a = SUB * (i // SUB)
-    ok = (q[None, :] <= i[:, None]) & (q[None, :] >= (a[:, None] - WIN))
-    vis = torch.where((j < sinks)[None, :], torch.ones_like(ok), ok)
-    return vis[None, None]
-
-
-_orig_mask = v2.LoomBlock._attn_mask
-
-
-def patched_mask(self, T, K, device):
-    if T <= SUB:
-        return _orig_mask(self, T, K, device)
-    key = ("band", T, K, str(device))
-    m = type(self)._mask_cache.get(key)
-    if m is None:
-        m = band_mask(T, K, device, self.sinks)
-        type(self)._mask_cache[key] = m
-    return m
-
-
-v2.LoomBlock._attn_mask = patched_mask
-
-
 def ce_of(logits, ids):
     lp = torch.log_softmax(logits[:, :-1].float(), dim=-1)
     return float(-lp.gather(-1, ids[:, 1:].unsqueeze(-1)).mean())
 
 
-def run(model, ids, pidx=None):
+def ce_terms(logits, ids):
+    """Per-byte loss, so two arms can be compared as a paired difference.
+
+    Two arms scoring the same bytes share almost all of their variance, so the
+    standard error of the difference comes from the per-byte spread, not from
+    the spread of two independent means. Without this a 1e-3 change cannot be
+    separated from stream noise.
+    """
+    lp = torch.log_softmax(logits[:, :-1].float(), dim=-1)
+    return -lp.gather(-1, ids[:, 1:].unsqueeze(-1)).squeeze(-1).squeeze(0)
+
+
+def once(model, ids, pidx=None):
+    """One forward, with its own peak-memory accounting."""
     torch.cuda.synchronize()
     torch.cuda.reset_peak_memory_stats()
     t0 = time.perf_counter()
@@ -132,80 +96,148 @@ def restrict(model):
     return model
 
 
+def sweep(model, ids, tiles, reps, warmup, consume=None, keep_first=False):
+    """Every tile width in one pass, order rotated per repetition.
+
+    Rotation removes the advantage of going first: whichever width leads has a
+    cold allocator, whichever follows reuses blocks. Over an even number of
+    repetitions each width leads half the time.
+
+    `consume(tile, logits)` is called on a width's first measurement and the
+    logits are then dropped. Holding every width's logits instead would add
+    68 MB each to the peak and turn a measurement of the model into a
+    measurement of this harness.
+    """
+    for t in tiles:
+        model.tile = t
+        for _ in range(warmup):
+            with torch.no_grad():
+                model(ids, ids_cpu=ids.cpu())
+    torch.cuda.synchronize()
+    times = {t: [] for t in tiles}
+    peaks = {t: [] for t in tiles}
+    kept = {}
+    for r in range(reps):
+        for t in tiles[r % len(tiles):] + tiles[:r % len(tiles)]:
+            model.tile = t
+            lg, dt, peak = once(model, ids)
+            times[t].append(dt)
+            peaks[t].append(peak)
+            if consume is not None:
+                consume(t, lg)
+            elif keep_first and t not in kept:
+                kept[t] = lg
+            del lg
+    return kept, times, peaks
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bytes", type=int, default=65536)
-    ap.add_argument("--big", type=int, default=512)
-    ap.add_argument("--stage_a", type=int, default=1024)
+    ap.add_argument("--tiles", default="64,256,512,1024")
+    ap.add_argument("--stage_a", type=int, default=2048)
+    ap.add_argument("--reps", type=int, default=3)
+    ap.add_argument("--warmup", type=int, default=1)
+    ap.add_argument("--causal_bytes", type=int, default=1024)
     args = ap.parse_args()
+    tiles = [int(t) for t in args.tiles.split(",")]
 
     doc = longest_document()
-    print(f"doc {len(doc)} bytes", flush=True)
-    model = load_model(CKPT)
-    model.tile = SUB
-    restrict(model)
-    dev = next(model.parameters()).device
+    print(f"doc {len(doc)} bytes; tiles {tiles}", flush=True)
+    dev = torch.device("cuda")
+    out = {"doc_bytes": len(doc), "tiles": tiles, "reps": args.reps}
 
-    out = {}
-
-    # ---- Stage A: exact reproduction, organs off -------------------------
+    # ---- A: exactness against the 64-byte reference ----------------------
     nA = min(args.stage_a, len(doc))
     idsA = torch.tensor([doc[:nA]], dtype=torch.long, device=dev)
-    model.tile = SUB
-    la, ta, _ = run(model, idsA)
-    model.tile = args.big
-    lb, tb, _ = run(model, idsA)
-    model.tile = SUB
-    d = (la - lb).abs()
-    out["stage_a"] = {
-        "bytes": nA,
-        "max_abs_diff": float(d.max()),
-        "mean_abs_diff": float(d.mean()),
-        "ce_64": round(ce_of(la, idsA), 6),
-        "ce_512": round(ce_of(lb, idsA), 6),
-        "sec_64": round(ta, 3),
-        "sec_512": round(tb, 3),
-        "exact": bool(float(d.max()) < 1e-3),
-    }
-    print(json.dumps(out["stage_a"]), flush=True)
-    del la, lb, d
+    model = restrict(load_model(CKPT))
+    lgs, times, peaks = sweep(model, idsA, tiles, reps=1, warmup=0, keep_first=True)
+    ref = lgs[SUB]
+    ce_ref = ce_of(ref, idsA)
+    out["exactness"] = {"bytes": nA, "ce_64": round(ce_ref, 6), "arms": {}}
+    for t in tiles:
+        if t == SUB:
+            continue
+        d = (ref - lgs[t]).abs()
+        out["exactness"]["arms"][str(t)] = {
+            "max_abs_diff": float(d.max()),
+            "mean_abs_diff": float(d.mean()),
+            "ce": round(ce_of(lgs[t], idsA), 6),
+            "exact": bool(float(d.max()) < 1e-3),
+            "sec": round(times[t][0], 3),
+        }
+    print(json.dumps(out["exactness"]), flush=True)
+    del lgs, ref, model
     torch.cuda.empty_cache()
 
-    # ---- Stage B: organs on, slow+bank cadence coarsened ------------------
-    # index stays off so that the store granularity is not a second variable;
-    # it is measured separately in stage B2.
+    # ---- B: causality, at every width -----------------------------------
+    nQ = min(args.causal_bytes, len(doc))
+    idsQ = torch.tensor([doc[:nQ]], dtype=torch.long, device=dev)
+    model = restrict(load_model(CKPT))
+    out["causality"] = {"bytes": nQ, "arms": {}}
+    for t in tiles:
+        if t == SUB or nQ % t:
+            continue
+        model.tile = t
+        base, _, _ = once(model, idsQ)
+        worst = 0.0
+        for q in (255, 511, 767):
+            if q >= nQ:
+                continue
+            alt = idsQ.clone()
+            alt[0, q] = (int(alt[0, q]) + 1) % 256
+            pert, _, _ = once(model, alt)
+            worst = max(worst, float((base[:, :q] - pert[:, :q]).abs().max()))
+        out["causality"]["arms"][str(t)] = {"max_prefix_diff": worst,
+                                            "causal": bool(worst == 0.0)}
+    print(json.dumps(out["causality"]), flush=True)
     del model
     torch.cuda.empty_cache()
+
+    # ---- C: organs on, cost and speed -----------------------------------
+    # index stays off: its store granularity is checked for exactness in
+    # check_v6store.py, and mixing a changed index into a cadence measurement
+    # would confound two effects.
     model = load_model(CKPT)
     model.use_index = False
-    model.tile = SUB
     nB = min(args.bytes, (len(doc) // SUB) * SUB)
     idsB = torch.tensor([doc[:nB]], dtype=torch.long, device=dev)
-    l64, t64, m64 = run(model, idsB)
-    model.tile = args.big
-    l512, t512, m512 = run(model, idsB)
-    out["stage_b"] = {
-        "bytes": nB,
-        "ce_64": round(ce_of(l64, idsB), 6),
-        "ce_512": round(ce_of(l512, idsB), 6),
-        "d_ce": round(ce_of(l512, idsB) - ce_of(l64, idsB), 6),
-        "sec_64": round(t64, 3),
-        "sec_512": round(t512, 3),
-        "speedup": round(t64 / t512, 2),
-        "ms_per_byte_64": round(1000 * t64 / nB, 4),
-        "ms_per_byte_512": round(1000 * t512 / nB, 4),
-        "peak_mb_64": round(m64, 1),
-        "peak_mb_512": round(m512, 1),
-    }
-    print(json.dumps(out["stage_b"]), flush=True)
+    ce, terms = {}, {}
 
-    # projected long-context time at the measured rate
-    if out["stage_b"]["ms_per_byte_512"] > 0:
-        r = out["stage_b"]["ms_per_byte_512"]
-        out["projection"] = {
-            "1MiB_sec": round(1048576 * r / 1000, 1),
-            "4MiB_sec": round(4194304 * r / 1000, 1),
+    def consume(t, lg):
+        if t in ce:
+            return
+        ce[t] = ce_of(lg, idsB)
+        terms[t] = ce_terms(lg, idsB)
+
+    _, times, peaks = sweep(model, idsB, tiles, args.reps, args.warmup,
+                            consume=consume)
+    med = {t: statistics.median(times[t]) for t in tiles}
+    out["cost"] = {"bytes": nB, "arms": {}}
+    for t in tiles:
+        d = (terms[t] - terms[SUB]).double()
+        se = float(d.std(unbiased=True)) / (d.numel() ** 0.5)
+        mean = float(d.mean())
+        out["cost"]["arms"][str(t)] = {
+            "ce": round(ce[t], 6),
+            "sec_median": round(med[t], 3),
+            "sec_all": [round(x, 3) for x in times[t]],
+            "ms_per_byte": round(1000 * med[t] / nB, 4),
+            "peak_mb": round(max(peaks[t]), 1),
+            "speedup_vs_64": round(med[SUB] / med[t], 2),
+            "d_ce_vs_64": round(ce[t] - ce[SUB], 6),
+            "d_ce_paired": round(mean, 6),
+            "d_ce_se": round(se, 6),
+            "d_ce_t": round(mean / se, 2) if se > 0 else None,
         }
+    print(json.dumps(out["cost"]), flush=True)
+
+    out["projection"] = {}
+    for t in tiles:
+        r = 1000 * med[t] / nB
+        out["projection"][str(t)] = {"1MiB_sec": round(1048576 * r / 1000, 1),
+                                     "4MiB_sec": round(4194304 * r / 1000, 1),
+                                     "4MiB_min": round(4194304 * r / 60000, 2)}
     print(json.dumps(out, indent=1), flush=True)
 
 

@@ -43,10 +43,11 @@ class Loom7(Loom6):
         missing, unexpected = self.load_state_dict(mapped, strict=strict)
         return missing, unexpected
 
-    def forward(self, ids, ids_cpu=None, ent=None, persistent_index=None):
+    def forward(self, ids, ids_cpu=None, ent=None, persistent_index=None,
+                sink=None):
         """Loom6 contract unchanged: plain base logits (no copy mixing)."""
         return super().forward(ids, ids_cpu=ids_cpu, ent=ent,
-                                persistent_index=persistent_index)
+                                persistent_index=persistent_index, sink=sink)
 
     def forward_mixed(self, ids, ids_cpu=None, ent=None,
                       persistent_index=None, byte_index=None, sub=8):
