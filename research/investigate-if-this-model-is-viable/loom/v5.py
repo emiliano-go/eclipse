@@ -552,6 +552,56 @@ def _self_test(verbose: bool = True) -> bool:
     assert not (org & base_ids) and not (gates & base_ids), "partition overlaps"
     assert len(org) + len(gates) + len(base_ids) == len(all_ids), "partition is incomplete"
 
+    # (5) the gate scalar, which nothing above tests: (3) checks the organ's
+    # *weights* get gradient while a gate is open, and (4) checks gates are not
+    # counted as organ parameters -- so a gate frozen at its opened value passes
+    # both.  That is how organinit_full ended at bank 1.000000 and zp 1.000000
+    # after 1649 steps while its log reported both switched on.
+    #
+    # At graft time a zeroed writer means the organ contributes nothing, so its
+    # gate is *correctly* dead: there is nothing yet to modulate.  Only the two
+    # whose effect is not a zeroed writer stay live.  Pinning that keeps the
+    # identity property honest at gate level instead of only in the logits.
+    for p in model.parameters():
+        p.requires_grad_(True)
+    model.close_gates()
+    for name in model.organ_names:
+        model.gates.set_value(name, 1.0)
+    model.zero_grad(set_to_none=True)
+    model(ids, ids_cpu=ids_cpu).pow(2).sum().backward()
+    at_graft = {}
+    for o in model.organ_names:
+        gr = model.gates.value(o).grad
+        at_graft[o] = 0.0 if gr is None else float(gr.abs())
+    dead_at_graft = {o for o, gr in at_graft.items() if gr == 0.0}
+    assert dead_at_graft == {"index", "moe", "slow"}, (
+        "graft_init should leave exactly the zeroed-writer organs without a "
+        f"gate gradient, got {dead_at_graft} of {sorted(at_graft)}")
+
+    # Once those writers have learned something, every gate must be able to
+    # move.  This is the check whose absence let four inert gates sit inside a
+    # published number; 20 steps is enough on this fixture (the weakest gate
+    # measures 22.9 against 0.0).
+    opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad],
+                            lr=3e-3)
+    for _ in range(20):
+        opt.zero_grad(set_to_none=True)
+        model(ids, ids_cpu=ids_cpu).pow(2).sum().backward()
+        opt.step()
+    model.zero_grad(set_to_none=True)
+    model(ids, ids_cpu=ids_cpu).pow(2).sum().backward()
+    trained = {}
+    for o in model.organ_names:
+        gr = model.gates.value(o).grad
+        trained[o] = 0.0 if gr is None else float(gr.abs())
+    dead = [o for o, gr in trained.items() if gr == 0.0]
+    assert not dead, (
+        f"gate(s) still cannot move once the organs have trained: {dead} "
+        f"of {sorted(trained)}")
+    if verbose:
+        print(f"[v5] gate gradient at graft (0 = correctly inert) : "
+              f"{ {k: round(v, 2) for k, v in at_graft.items()} }")
+
     if verbose:
         print(f"[v5] identity max|logit diff| at gate 0 : {diff:.3e}")
         print(f"[v5] organs wired (max|logit shift|)   : "

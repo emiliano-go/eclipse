@@ -132,10 +132,6 @@ def main():
         # experts with a 2d hidden instead of four with 4d.
         model.pool = SharedPool(a.d, a.layers, experts=2, hidden=2 * a.d).to(dev)
     nparam = sum(p.numel() for p in model.parameters())
-    if a.open_gates and hasattr(model, "gates") and model.gates.names:
-        for name in model.gates.names:
-            model.gates.open_(name)
-    gate_values = model.gates.values() if hasattr(model, "gates") else {}
     if a.init:
         # A second stage starts from the first stage's weights but its own
         # optimiser state: the point is a new corpus distribution, not a
@@ -144,6 +140,13 @@ def main():
         model.load_state_dict(prev["model"], strict=bool(a.init_strict))
         print("initialised from %s (steps %s val_ce %s)"
               % (a.init, prev.get("steps"), prev.get("val_ce")), flush=True)
+    if a.open_gates and hasattr(model, "gates") and model.gates.names:
+        # Strictly after the init load: a checkpoint that carries gates would
+        # otherwise overwrite the opened values and this flag would be silently
+        # ignored, leaving the run at whatever the checkpoint recorded.
+        for name in model.gates.names:
+            model.gates.open_(name)
+    gate_values = model.gates.values() if hasattr(model, "gates") else {}
     pidx = PersistentIndex(table_bits=18, d=a.d, device=dev)
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=0.01)
 
@@ -250,9 +253,15 @@ def main():
                 torch.save({**ckpt_meta(st), "val_ce": ce_v}, a.out)
             torch.save({**ckpt_meta(st), "val_ce": ce_v}, a.out.replace(".pt", "_last.pt"))
     ce_v = eval_ce()
+    # A gate still at exactly its opened value never moved, so its organ is a
+    # constant however "open" the log says it is: organinit_full finished with
+    # bank 1.000000 and zp 1.000000 after 1649 steps and nothing reported it.
+    never_moved = [n for n, v in (model.gates.values() if hasattr(model, "gates")
+                                  else {}).items() if v == 1.0]
     emit({"stage": "final", "step": st, "val_ce": round(ce_v, 4),
           "best": round(best, 4), "elapsed_s": round(time.time() - t0),
           "mb_seen": round(st * a.batch * a.seq * a.accum / 1e6, 1),
+          "gates_never_moved": never_moved or None,
           "bytes_per_param": round(st * a.batch * a.seq * a.accum / nparam)})
     torch.save({**ckpt_meta(st), "val_ce": ce_v}, a.out)
 
