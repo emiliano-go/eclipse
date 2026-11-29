@@ -11,7 +11,11 @@ import time
 
 import torch
 
-from kvcache import Stepper
+from kvcache import Compiled, Stepper
+
+# Compiled gets 64-byte runs only: one graph per carried width, so a mixed-size
+# stream burns dynamo's recompile limit and falls back to eager for good.
+ENGINES = (("eager", Stepper, (1, 16, 64)), ("compiled", Compiled, (64,)))
 
 
 def load(path):
@@ -21,14 +25,14 @@ def load(path):
     return build(ck, dev), dev
 
 
-def verify(m, dev, T=1500, seed=0):
+def verify(Cls, m, dev, T=1500, seed=0):
     g = torch.Generator().manual_seed(seed)
     ids = torch.randint(0, 256, (1, T + 1), generator=g).to(dev)
     with torch.no_grad():
         ref = m(ids, ids_cpu=ids.cpu())
         if isinstance(ref, tuple):
             ref = ref[0]
-        st = Stepper(m)
+        st = Cls(m)
         worst, picks, agree = 0.0, [], 0
         for i in range(T + 1):
             lg = st.byte(ids[:, i:i + 1])[0, -1].float()
@@ -42,7 +46,7 @@ def verify(m, dev, T=1500, seed=0):
             "positions": picks}
 
 
-def verify_chunk(m, dev, T=1500, k=64, seed=0):
+def verify_chunk(Cls, m, dev, T=1500, k=64, seed=0):
     """Chunked stepping must equal a full prefill at every position.
 
     The band guard in Stepper.byte only proves the *first* row of a call sees
@@ -55,7 +59,7 @@ def verify_chunk(m, dev, T=1500, k=64, seed=0):
         ref = m(ids, ids_cpu=ids.cpu())
         if isinstance(ref, tuple):
             ref = ref[0]
-        st = Stepper(m)
+        st = Cls(m)
         worst, agree, calls = 0.0, 0, 0
         i = 0
         while i <= T:
@@ -81,6 +85,16 @@ def per_call(fn, reps, warm=2):
     return (time.perf_counter() - t0) / reps
 
 
+def state_mb(st):
+    """Carried keys and values in MB, whichever shape the engine keeps."""
+    k = st.k
+    if isinstance(k, list):
+        n = 2 * sum(0 if x is None else x.numel() for x in k)
+    else:
+        n = 0 if k is None else k.numel() + st.v.numel()
+    return n * 4 / 2 ** 20
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt", default="/data/ornith-byte/runs/final_ts.pt")
@@ -93,19 +107,23 @@ def main():
     print(json.dumps({"event": "loaded", "params": sum(p.numel() for p in m.parameters()),
                       "tile": m.tile, "layers": len(m.blocks), "dev": dev}))
 
-    v = verify(m, dev)
-    print(json.dumps({"event": "verify", **v}))
-    if v["max_absdiff"] > 2e-3 or v["argmax_agree"] < 1.0:
-        print(json.dumps({"event": "cache_rejected",
-                          "why": "logits differ from a full prefill; timings would measure another model"}))
-        return
-    for k in (16, 64):
-        vc = verify_chunk(m, dev, k=k)
-        print(json.dumps({"event": "verify_chunk", **vc}))
-        if vc["max_absdiff"] > 2e-3 or vc["argmax_agree"] < 1.0:
-            print(json.dumps({"event": "chunk_rejected", "chunk": k,
-                              "why": "rows past the first in a call see too far back"}))
-            return
+    for name, Cls, chunks in ENGINES:
+        if 1 in chunks:
+            v = verify(Cls, m, dev)
+            print(json.dumps({"event": "verify", "engine": name, **v}))
+            if v["max_absdiff"] > 2e-3 or v["argmax_agree"] < 1.0:
+                print(json.dumps({"event": "cache_rejected", "engine": name,
+                                  "why": "logits differ from a full prefill; timings would measure another model"}))
+                return
+        for k in (16, 64):
+            if k not in chunks:
+                continue
+            vc = verify_chunk(Cls, m, dev, k=k)
+            print(json.dumps({"event": "verify_chunk", "engine": name, **vc}))
+            if vc["max_absdiff"] > 2e-3 or vc["argmax_agree"] < 1.0:
+                print(json.dumps({"event": "chunk_rejected", "engine": name, "chunk": k,
+                                  "why": "rows past the first in a call see too far back"}))
+                return
     if a.verify_only:
         return
 
@@ -115,22 +133,23 @@ def main():
         head = ids[:, :L]
         with torch.no_grad():
             rec = per_call(lambda: m(head, ids_cpu=head.cpu()), a.reps)
-        row = {"event": "decode", "ctx": L,
-               "recompute_ms": round(rec * 1e3, 3),
-               "recompute_Bps": round(1 / rec, 1)}
-        for k in (1, 16, 64):
-            st = Stepper(m)
-            st.chunk(head)                       # primes L bytes, splitting at band edges
-            nxt = L
-            fn = lambda st=st, nxt=nxt, k=k: st.chunk(ids[:, nxt:nxt + k])
-            ms = per_call(fn, a.reps) / k
-            row[f"chunk{k}_ms"] = round(ms * 1e3, 3)
-            row[f"chunk{k}_Bps"] = round(1 / ms, 1)
-            row[f"chunk{k}_x"] = round(rec / ms, 1)
-            if k == 64:
-                row["state_MB"] = round(sum(0 if x is None else x.numel()
-                                            for x in st.k) * 4 / 2 ** 20, 1)
-        print(json.dumps(row))
+        print(json.dumps({"event": "recompute", "ctx": L,
+                          "ms_per_byte": round(rec * 1e3, 4),
+                          "Bps": round(1 / rec, 1)}))
+        for name, Cls, chunks in ENGINES:
+            for k in chunks:
+                st = Cls(m)
+                st.chunk(head)                   # primes L bytes, splitting at band edges
+                nxt = L
+                fn = lambda st=st, nxt=nxt, k=k: st.chunk(ids[:, nxt:nxt + k])
+                ms = per_call(fn, a.reps) / k
+                print(json.dumps({
+                    "event": "decode", "engine": name, "chunk": k, "ctx": L,
+                    "ms_per_byte": round(ms * 1e3, 4),
+                    "Bps": round(1 / ms, 1),
+                    "x_recompute": round(rec / ms, 1),
+                    "state_MB": round(state_mb(st), 2),
+                }))
 
 
 if __name__ == "__main__":
