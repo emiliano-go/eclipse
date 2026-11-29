@@ -64,6 +64,12 @@ def main():
     ap.add_argument("--tile", type=int, default=1024)
     ap.add_argument("--reps", type=int, default=1)
     ap.add_argument("--warmup", type=int, default=0)
+    ap.add_argument("--ce_bytes", type=int, default=0,
+                    help="score only the first N bytes, so two stream lengths "
+                         "can be compared on the same text")
+    ap.add_argument("--segments", type=int, default=0,
+                    help="report loss per equal slice, to separate a stream that "
+                         "is merely harder from one the model forgets as it goes")
     args = ap.parse_args()
 
     runs = documents()
@@ -85,17 +91,31 @@ def main():
     torch.cuda.synchronize()
 
     best, worst_peak = None, 0.0
+    nseg = args.segments or 1
+    width = max(1, n // nseg)
     for _ in range(args.reps):
         acc = [0.0, 0]
+        seg = [[0.0, 0] for _ in range(nseg)]
 
         def sink(t0, t1, logits):
             # this block cannot see its own next byte, so scoring across the
             # boundary is legitimate and keeps every position covered except the
             # stream's last one
-            tg = ids[0, t0 + 1:min(t1 + 1, n)]
+            hi = min(t1 + 1, n, args.ce_bytes or n)
+            tg = ids[0, t0 + 1:hi]
+            if tg.numel() == 0:
+                return
             lp = torch.log_softmax(logits[0, :tg.numel()].float(), dim=-1)
-            acc[0] += float(-lp.gather(-1, tg[:, None]).sum())
+            loss = -lp.gather(-1, tg[:, None]).squeeze(-1)
+            acc[0] += float(loss.sum())
             acc[1] += int(tg.numel())
+            # one segment per slice of the stream, weighted by positions
+            pos = torch.arange(t0 + 1, hi, device=loss.device)
+            b = (pos // width).clamp(0, nseg - 1)
+            for s in torch.unique(b).tolist():
+                m = b == s
+                seg[s][0] += float(loss[m].sum())
+                seg[s][1] += int(m.sum())
 
         torch.cuda.synchronize()
         torch.cuda.reset_peak_memory_stats()
@@ -110,6 +130,9 @@ def main():
         print(f"  bytes {n} tile {args.tile} sec {dt:.2f} "
               f"ms_per_byte {1000 * dt / n:.4f} peak_mb {peak:.1f} "
               f"ce {acc[0] / acc[1]:.6f} scored {acc[1]}", flush=True)
+        if args.segments:
+            print("  loss by slice (" + str(nseg) + "): " + " ".join(
+                f"{s[0] / s[1]:.4f}" if s[1] else "-" for s in seg), flush=True)
 
     print(f"RESULT bytes {n} tile {args.tile} best_sec {best:.2f} "
           f"ms_per_byte {1000 * best / n:.4f} peak_mb {worst_peak:.1f}", flush=True)
