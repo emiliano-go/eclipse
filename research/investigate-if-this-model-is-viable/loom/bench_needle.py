@@ -143,6 +143,26 @@ def random_names(rng, n: int, length: int = 6):
     return sorted(out)
 
 
+def min_unique_context(hb: bytes, at: int, lo: int = 8, hi: int = 64) -> int:
+    """Fewest bytes ending at ``at`` that occur exactly once in the haystack.
+
+    This is the key width a fact needs before a lookup can identify it: eight
+    bytes is one arbitrary choice, and the number below says what the choice
+    costs. Uniqueness is monotone in width, since an extension of a substring
+    that occurs once cannot occur twice, so the answer is a binary search and
+    not a scan over every width.
+    """
+    if hb.count(hb[at - hi:at]) > 1:
+        return hi + 1
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if hb.count(hb[at - mid:at]) == 1:
+            hi = mid
+        else:
+            lo = mid + 1
+    return lo
+
+
 def plant(hay: bytearray, base: bytes, names, rng):
     """Insert '<name> is <TOKEN>.' at evenly spaced depths.
 
@@ -199,7 +219,8 @@ def main():
                          for i in range(a.needles)]
             hay = bytearray(base)
             facts = plant(hay, base, names, rng)
-            hayb = np.frombuffer(bytes(hay), dtype=np.uint8)
+            haybytes = bytes(hay)
+            hayb = np.frombuffer(haybytes, dtype=np.uint8)
 
             t0 = time.perf_counter()
             sk, sv, sp = build(hayb)
@@ -208,11 +229,17 @@ def main():
             per_band = {b: [0, 0] for b in BANDS}
             ok = first_ok = right_place = miss = reachable = 0
             occs = []
+            need = []
             depths = []
-            t0 = time.perf_counter()
+            lookup_s = 0.0
             for f in facts:
                 cue = cue_at(hayb, f["cue_at"])
+                # Only the lookups are timed. The key-width probe below scans
+                # the whole haystack, and timing it as part of the lookup would
+                # report milliseconds where the table spends microseconds.
+                t0 = time.perf_counter()
                 got, src = thread(sk, sv, sp, cue, len(f["token"]))
+                lookup_s += time.perf_counter() - t0
                 # Every occurrence of the cue is already in the table; the only
                 # thing that discards them is reading the rightmost one. This
                 # counts how often the fact's own occurrence is still present,
@@ -222,6 +249,7 @@ def main():
                 hi = int(np.searchsorted(sk, np.uint64(cue), side="right"))
                 occs.append(hi - lo)
                 reachable += bool(np.any(sp[lo:hi] == f["token_at"] - W))
+                need.append(min_unique_context(haybytes, f["cue_at"]))
                 depth = size - f["token_at"]
                 depths.append(depth)
                 band = next((b for b in BANDS if b[0] <= depth < b[1]), BANDS[-1])
@@ -234,8 +262,6 @@ def main():
                     ok += 1
                     right_place += src == f["token_at"] - W
                     per_band[band][0] += 1
-            lookup_s = time.perf_counter() - t0
-
             n = len(facts)
             row = {
                 "mb": mb, "arm": arm, "needles": n,
@@ -244,6 +270,8 @@ def main():
                 "found_exact_occurrence_frac": round(right_place / n, 4),
                 "miss_frac": round(miss / n, 4),
                 "reachable_frac": round(reachable / n, 4),
+                "key_bytes_needed_median": int(np.median(need)) if need else None,
+                "key_bytes_needed_max": int(np.max(need)) if need else None,
                 "occurrences_median": int(np.median(occs)) if occs else None,
                 "depth_kb_median": round(float(np.median(depths)) / 1024, 1),
                 "by_depth": {"%d-%d" % b: (round(h / t, 3) if t else None,
