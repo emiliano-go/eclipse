@@ -102,6 +102,12 @@ def repeat_flags(stream, n=8, slots_log2=16):
         key = fold(stream[p - n + 1:p + 1])
         prev = idx.get(key)
         dist = None if prev is None else p - prev
+        # The store happens only once the next byte has been seen, so a cue
+        # ending at q is not usable until p >= q + 8. Without this guard the
+        # emulation reports hits at distance 1..7 that the model cannot have,
+        # and the no-hit control stops being exactly zero.
+        if dist is not None and dist < 8:
+            dist = None
         flags.append((bucket_of(dist), 0 if dist is None else dist))
         idx.put(key, p)
     return flags

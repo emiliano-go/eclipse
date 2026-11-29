@@ -1,0 +1,353 @@
+"""Static-shape graphed decode loop.
+
+Three changes over loomloop.py, all shape-static so the step can be captured:
+
+1. Ring-buffer KV. The attended set for byte p is exactly the last
+   (128 + p % 64) bytes plus itself: the last 128 bytes of completed tiles and
+   this tile so far concatenate into one contiguous run. So one 192-slot buffer
+   per layer plus a validity mask replaces the per-byte torch.cat growth.
+   Attention is order-invariant because RoPE is already inside the keys, so the
+   ring order does not matter and no cat is needed: sinks live in slots 0..S-1
+   and never move.
+2. Bank as a fixed 64-slot buffer with a mask and round-robin overwrite. Bank
+   attention is a softmax, so slot order is irrelevant and round-robin is
+   equivalent to keeping the last 64.
+3. One cos/sin per step instead of 16 (all layers share head_dim and theta),
+   F.rms_norm instead of x*rsqrt(mean(x^2)+eps), a 16-byte byte tail instead of
+   a growing ids list, and the pool skip-branch removed (it was a CPU sync and
+   a mathematical no-op), so state is O(1) in context and the step is one
+   permanent set of kernels.
+"""
+import argparse
+import json
+import sys
+import time
+
+import torch
+import torch.nn.functional as F
+
+sys.path.insert(0, "/home/eclipse/Documents/GitHub/eclipse/src")
+sys.path.insert(0, "/home/eclipse/Documents/GitHub/research/investigate-if-this-model-is-viable/loom")
+from byte_agent.shards import TargetDataset  # noqa: E402
+from copyfix2 import ByteIndex  # noqa: E402
+from loomloop import LoomLoop  # noqa: E402
+from v7 import Loom7  # noqa: E402
+
+dev = "cuda"
+MASK64 = 0xFFFFFFFFFFFFFFFF
+PHI = 0x9E3779B97F4A7C15
+
+
+def rms(x, w, eps=1e-6):
+    return F.rms_norm(x, (x.shape[-1],), w, eps)
+
+
+class FastLoop:
+    """One step() over B streams; every tensor shape is fixed."""
+
+    def __init__(self, model, B=1, bank_cap=64, use_graph=False):
+        m = model.eval()
+        self.m, self.B, self.bank_cap = m, B, bank_cap
+        blk0 = m.blocks[0]
+        self.H, self.hd, self.S = blk0.h, blk0.hd, blk0.sinks
+        self.L, self.d, self.tile = len(m.blocks), m.d, m.tile
+        self.cap = self.S + 192          # sinks + (128 window + 64 current tile)
+        self.reset()
+        if use_graph:
+            self.build_graph()
+
+    def reset(self):
+        m, B, S, H, hd, cap = self.m, self.B, self.S, self.H, self.hd, self.cap
+        dt = m.emb.weight.dtype
+        self.kbuf = [torch.zeros(B, H, cap, hd, device=dev) for _ in range(self.L)]
+        self.vbuf = [torch.zeros(B, H, cap, hd, device=dev) for _ in range(self.L)]
+        for li, blk in enumerate(m.blocks):
+            self.kbuf[li][:, :, :S] = blk.sink_k.unsqueeze(0)
+            self.vbuf[li][:, :, :S] = blk.sink_v.unsqueeze(0)
+        self.mask = torch.zeros(1, 1, 1, cap, dtype=torch.bool, device=dev)
+        self.mask[0, 0, 0, :S] = True
+        self.offs = torch.arange(192, device=dev)
+        self.zero_f = torch.zeros((), device=dev)
+        self.bank = torch.zeros(B, self.bank_cap, self.d, device=dev)
+        self.bank_bias = torch.full((1, 1, self.bank_cap), -1e9, device=dev)
+        self.bank_n = 0
+        self.mems = m.slow.fresh_mems(B, dev, dt) if m.slow else None
+        self.read_vec = torch.zeros(B, self.d, device=dev)
+        self.hs = torch.zeros(B, self.L, self.d, device=dev)
+        self.tile_n = 0
+        self.tile_idx = 0
+        self.t = 0
+        self.bidx = ByteIndex(table_bits=16, device=dev)
+        self.tail = [[] for _ in range(B)]
+        self.gates = ({n: m.gates.value(n) for n in m.gates.names}
+                      if hasattr(m, "gates") else {})
+        # preallocated step inputs: a graph reads these live on every replay
+        self.byte_t = torch.zeros(B, dtype=torch.long, device=dev)
+        self.nb_t = torch.zeros(B, dtype=torch.long, device=dev)
+        self.hit_t = torch.zeros(B, 1, device=dev)
+        self.slot_t = torch.zeros(1, dtype=torch.long, device=dev)
+        self.cos_t = torch.zeros(1, 1, 1, hd // 2, device=dev, dtype=dt)
+        self.sin_t = torch.zeros_like(self.cos_t)
+        self.graph = None
+        self.lp = None
+
+    # ---- pieces ---------------------------------------------------------
+    @staticmethod
+    def _fold(bs):
+        k = 0
+        for b in bs:
+            k = (k * 261 + (b + 1)) & MASK64
+        return k - 2 ** 64 if k >= 2 ** 63 else k
+
+    @staticmethod
+    def _tag(k, sid):
+        v = (k ^ (sid * PHI)) & MASK64
+        return v - 2 ** 64 if v >= 2 ** 63 else v
+
+    @staticmethod
+    def _rope(x, cos, sin):
+        x1, x2 = x.chunk(2, dim=-1)
+        return torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1)
+
+    def _pool(self, x, li):
+        """SharedPool.forward minus the skipped-expert branch.
+
+        The original skips an expert when no row routed to it; that is a CPU
+        sync (32 per byte) and it prevents graph capture. w_e is exactly 0 for
+        an unselected expert, so out + 0 * (...) is the same value.
+        """
+        pool = self.m.pool
+        probs = torch.softmax(pool.routers[li](x.float()), dim=-1)
+        topv, topi = probs.topk(pool.k, dim=-1)
+        topv = (topv / topv.sum(-1, keepdim=True)).to(x.dtype)
+        out = torch.zeros_like(x)
+        for e in range(pool.e):
+            w_e = (topv * (topi == e).to(topv.dtype)).sum(-1, keepdim=True)
+            hh = x @ pool.w1[e]
+            half = hh.shape[-1] // 2
+            act = F.silu(hh[..., :half]) * hh[..., half:]
+            out = out + w_e * (act @ pool.w2[e])
+        return out
+
+    def _block(self, li, blk, x):
+        """LoomBlock5 at T=1: gated bank, MLP always, gated pool on top."""
+        gb = self.gates.get("bank", 0.0)
+        gm = self.gates.get("moe", 0.0)
+        B, H, hd = self.B, self.H, self.hd
+        q, k, v = blk.qkv(rms(x, blk.n1.weight)).chunk(3, dim=-1)
+        qn = self._rope(rms(q.view(B, H, hd), blk.q_norm.weight)[:, :, None],
+                        self.cos_t, self.sin_t)
+        kn = self._rope(rms(k.view(B, H, hd), blk.k_norm.weight)[:, :, None],
+                        self.cos_t, self.sin_t)
+        self.kbuf[li].index_copy_(2, self.slot_t, kn)
+        self.vbuf[li].index_copy_(2, self.slot_t, v.view(B, H, 1, hd))
+        y = F.scaled_dot_product_attention(qn, self.kbuf[li], self.vbuf[li],
+                                          attn_mask=self.mask)
+        x = x + blk.out(y.transpose(1, 2).reshape(B, 1, -1))
+        if blk.exact:  # always on: an empty bank is zeros, and the
+                       # -1e9 bias makes the attention uniform, so the
+                       # term is exactly x + 0 before the first write
+            qs = blk.sq(x)
+            att = torch.softmax(qs @ self.bank.transpose(1, 2) + self.bank_bias, -1)
+            x = x + gb * (torch.sigmoid(blk.sg(x)) * (att @ self.bank))
+        x = x + blk.mlp(rms(x, blk.n2.weight))
+        if self.m.pool is not None:
+            x = x + gm * self._pool(x, li)
+        return x
+
+    def _fwd(self):
+        """The whole per-byte tensor graph. Reads only state + step inputs."""
+        m, B = self.m, self.B
+        x = m.emb(self.byte_t[:, None])
+        if m.slow is not None:
+            x = x + self.read_vec[:, None, :]
+        for li, blk in enumerate(m.blocks):
+            x = self._block(li, blk, x)
+            self.hs[:, li] += x[:, 0].float()
+        base_lp = F.log_softmax(F.linear(rms(x, m.norm.weight),
+                                         m.emb.weight)[:, 0].float(), -1)
+        live = self.hit_t.squeeze(-1) > 0
+        g = m.copy_gate(base_lp, m.emb(self.nb_t), self.hit_t).squeeze(-1)
+        lp = base_lp + torch.where(live, torch.log1p(-g),
+                                   torch.zeros_like(g))[:, None]
+        rows = torch.arange(B, device=dev)
+        # Gather from the DOWNSCALED lp, not base_lp. Taking base_lp leaves the
+        # stored byte at its full probability and then adds g on top, so total
+        # mass becomes 1 + g*p_nb (max 2.0): the copy path emitted mass up to
+        # 1.92 and negative cross-entropy, which flattered every recall and
+        # gain measured through this loop.
+        cur = lp[rows, self.nb_t]
+        mix = torch.logaddexp(cur, torch.log(g + 1e-45))
+        return lp.scatter(1, self.nb_t[:, None],
+                          torch.where(live, mix, cur)[:, None])
+
+    def _boundary(self):
+        m = self.m
+        self.tile_n = 0
+        if m.zp_w is not None:
+            w = torch.softmax(m.zp_w, dim=0)
+            z = sum(w[l] * self.hs[:, l] / self.tile for l in range(self.L))
+        else:
+            z = self.hs.mean(1) / self.tile
+        z = torch.tanh(z)
+        self.hs.zero_()
+        slot = self.bank_n % self.bank_cap
+        self.bank[:, slot] = z
+        self.bank_bias[0, 0, slot] = 0.0
+        self.bank_n += 1
+        if m.slow is not None:
+            self.read_vec.copy_(m.slow.step(z, self.mems, self.tile_idx))
+        self.tile_idx += 1
+
+    def build_graph(self):
+        """Capture one step; shapes never change so one graph covers all t."""
+        with torch.no_grad():
+            self._capture()
+
+    def _capture(self):
+        side = torch.cuda.Stream()
+        side.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(side):
+            for _ in range(3):
+                self.lp = self._fwd()
+        torch.cuda.current_stream().wait_stream(side)
+        self.graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(self.graph):
+            self.lp = self._fwd()
+        self._clean()
+
+    def _clean(self):
+        """Zero the state AFTER capture, in place.
+
+        Capture runs the step four times, so it dirties kbuf/vbuf/hs/read_vec.
+        Everything must be zeroed in place: rebinding any of these tensors
+        would move its address and the captured graph would write to memory
+        nobody reads.
+        """
+        S = self.S
+        for li, blk in enumerate(self.m.blocks):
+            self.kbuf[li].zero_()
+            self.vbuf[li].zero_()
+            self.kbuf[li][:, :, :S] = blk.sink_k.unsqueeze(0)
+            self.vbuf[li][:, :, :S] = blk.sink_v.unsqueeze(0)
+        self.mask.zero_()
+        self.mask[0, 0, 0, :S] = True
+        self.bank.zero_()
+        self.bank_bias.fill_(-1e9)
+        self.hs.zero_()
+        self.read_vec.zero_()
+        if self.mems:
+            for mem in self.mems:
+                mem.zero_()
+        self.bank_n = self.tile_n = self.tile_idx = self.t = 0
+        self.tail = [[] for _ in range(self.B)]
+        self.bidx = ByteIndex(table_bits=16, device=dev)
+
+    # ---- the step -------------------------------------------------------
+    @torch.no_grad()
+    def step(self, bytes_, copy_on=True):
+        m, t, B = self.m, self.t, self.B
+        if isinstance(bytes_, int):
+            bytes_ = [bytes_]
+        for i, b in enumerate(bytes_):
+            tail = self.tail[i]
+            tail.append(b)
+            if len(tail) > 16:
+                del tail[0]
+
+        if copy_on and t >= 15:
+            sk = [self._tag(self._fold(self.tail[i][-16:-8]), i) for i in range(B)]
+            sv = [self.tail[i][-8] for i in range(B)]
+            self.bidx.store(torch.tensor(sk, device=dev),
+                            torch.tensor(sv, device=dev))
+        if copy_on and t >= 7:
+            keys = [self._tag(self._fold(self.tail[i][-8:]), i) for i in range(B)]
+            nb, hit = self.bidx.retrieve(torch.tensor(keys, device=dev))
+        else:
+            nb = torch.zeros(B, dtype=torch.long, device=dev)
+            hit = torch.zeros(B, 1, device=dev)
+
+        nprev = min(t, 128 + (t % 64))
+        self.mask[0, 0, 0, self.S:] = ((t - self.offs) % 192) <= nprev
+        inv = m.blocks[0].rope.inv
+        freqs = torch.outer(torch.tensor([float(t)], device=dev), inv.to(dev))
+        self.cos_t.copy_(freqs.cos().to(self.cos_t.dtype)[:, None, None, :])
+        self.sin_t.copy_(freqs.sin().to(self.sin_t.dtype)[:, None, None, :])
+        self.byte_t.copy_(torch.tensor(bytes_, device=dev))
+        self.slot_t.fill_(self.S + (t % 192))
+        self.nb_t.copy_(nb)
+        self.hit_t.copy_(hit)
+
+        if self.graph is not None:
+            self.graph.replay()
+            lp = self.lp
+        else:
+            lp = self._fwd()
+
+        self.t += 1
+        self.tile_n += 1
+        if self.tile_n == self.tile:
+            self._boundary()
+        return lp
+
+
+def load_model(path="/data/ornith-byte/loom8_v7.pt"):
+    ck = torch.load(path, map_location=dev, weights_only=False)
+    model = Loom7(d=128, layers=8, **ck["arm_kw"]).to(dev).eval()
+    model.load_state_dict(ck["model"])
+    for n, v in ck.get("gates", {}).items():
+        if n in model.gates.names:
+            model.gates.open_(n, value=v)
+    return model
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--ctx", type=int, default=256)
+    ap.add_argument("--gen", type=int, default=32)
+    ap.add_argument("--verify", action="store_true")
+    ap.add_argument("--graph", action="store_true")
+    a = ap.parse_args()
+    va = TargetDataset("/data/ornith-byte/targets/val-full", seq_len=1024)
+    model = load_model()
+    stream = torch.as_tensor(va[0][0])[:a.ctx].tolist()
+
+    if a.verify:
+        ref = LoomLoop(model)
+        l1 = None
+        for b in stream:
+            l1 = ref.step(b)
+        eg = FastLoop(model, 1)
+        l2 = None
+        for b in stream:
+            l2 = eg.step(b)
+        print(json.dumps({"stage": "verify_eager", "max_diff":
+                          round(float((l2[0] - l1).abs().max()), 7)}), flush=True)
+        if a.graph:
+            gr = FastLoop(model, 1, use_graph=True)
+            l3 = None
+            for b in stream:
+                l3 = gr.step(b)
+            print(json.dumps({"stage": "verify_graph", "max_diff":
+                              round(float((l3[0] - l1).abs().max()), 7)}),
+                  flush=True)
+
+    fl = FastLoop(model, 1, use_graph=a.graph)
+    lp = None
+    for b in stream:
+        lp = fl.step(b)
+    for _ in range(8):
+        lp = fl.step([int(lp[0].argmax())])
+    torch.cuda.synchronize()
+    t0 = time.perf_counter()
+    for _ in range(a.gen):
+        lp = fl.step([int(lp[0].argmax())])
+    torch.cuda.synchronize()
+    el = time.perf_counter() - t0
+    print(json.dumps({"stage": "speed", "ctx": a.ctx, "graph": a.graph,
+                      "step_ms": round(el * 1000 / a.gen, 2),
+                      "bytes_per_s": round(a.gen / el, 1)}), flush=True)
+
+
+if __name__ == "__main__":
+    main()
