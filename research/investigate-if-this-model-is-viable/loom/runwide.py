@@ -20,6 +20,7 @@ import json
 import math
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -28,6 +29,7 @@ import torch.nn.functional as F
 sys.path.insert(0, "/home/eclipse/Documents/GitHub/eclipse/src")
 sys.path.insert(0, "/home/eclipse/Documents/GitHub/research/investigate-if-this-model-is-viable/loom")
 from byte_agent.shards import TargetDataset  # noqa: E402
+from textshards import PlainDataset  # noqa: E402
 from v6 import Loom6, PersistentIndex  # noqa: E402
 from v2 import SharedPool  # noqa: E402
 from runv4 import ARMS, plant_random_repeats  # noqa: E402
@@ -63,7 +65,10 @@ def main():
     ap.add_argument("--distill", type=float, default=0.0)
     ap.add_argument("--repeat_frac", type=float, default=0.3)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--init", default="", help="checkpoint to start from")
     ap.add_argument("--arm", default="full", choices=sorted(ARM_OVERRIDES))
+    ap.add_argument("--train_dir", default="/data/ornith-byte/targets/train-full")
+    ap.add_argument("--val_dir", default="/data/ornith-byte/targets/val-full")
     ap.add_argument("--out", default="/data/ornith-byte/loom9_d192.pt")
     ap.add_argument("--log", default=None)
     a = ap.parse_args()
@@ -79,8 +84,19 @@ def main():
         raise SystemExit("--distill needs --repeat_frac 0.0: planted repeats "
                          "invalidate the stored teacher targets")
 
-    tr = TargetDataset("/data/ornith-byte/targets/train-full", seq_len=1024)
-    va = TargetDataset("/data/ornith-byte/targets/val-full", seq_len=1024)
+    def open_ds(path):
+        # A shard tree announces its own format: the teacher-target shards
+        # carry targets.f16, plain prose shards cannot afford 520 bytes per
+        # position and store symbols only.
+        fmt = json.loads((Path(path) / "manifest.json").read_text()).get("format", "")
+        cls = PlainDataset if fmt == "plain-symbols-v1" else TargetDataset
+        return cls(path, seq_len=1024)
+
+    tr = open_ds(a.train_dir)
+    va = open_ds(a.val_dir)
+    if a.distill > 0.0 and isinstance(tr, PlainDataset):
+        raise SystemExit("--distill needs teacher targets; %s is plain symbols"
+                         % a.train_dir)
 
     heads = max(1, a.d // 32)
     arm = dict(ARMS["full"])
@@ -91,8 +107,24 @@ def main():
         # experts with a 2d hidden instead of four with 4d.
         model.pool = SharedPool(a.d, a.layers, experts=2, hidden=2 * a.d).to(dev)
     nparam = sum(p.numel() for p in model.parameters())
+    if a.init:
+        # A second stage starts from the first stage's weights but its own
+        # optimiser state: the point is a new corpus distribution, not a
+        # resumption of the same stream.
+        prev = torch.load(a.init, map_location=dev, weights_only=False)
+        model.load_state_dict(prev["model"])
+        print("initialised from %s (steps %s val_ce %s)"
+              % (a.init, prev.get("steps"), prev.get("val_ce")), flush=True)
     pidx = PersistentIndex(table_bits=18, d=a.d, device=dev)
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=0.01)
+
+    def ckpt_meta(step):
+        # Enough to rebuild the exact model: the arm name alone is not, since
+        # smallmoe swaps the pool after construction.
+        return {"model": model.state_dict(), "arch": "Loom6", "arm": a.arm,
+                "d": a.d, "layers": a.layers, "heads": heads, "tile": a.tile,
+                "overrides": ARM_OVERRIDES[a.arm],
+                "smallmoe": a.arm == "smallmoe", "steps": step}
 
     def emit(rec):
         line = json.dumps(rec)
@@ -183,20 +215,14 @@ def main():
                   "elapsed_s": round(time.time() - t0)})
             if ce_v < best:
                 best = ce_v
-                torch.save({"model": model.state_dict(), "arm": "v9_wide",
-                            "d": a.d, "layers": a.layers, "heads": heads, "tile": a.tile,
-                            "steps": st, "val_ce": ce_v}, a.out)
-            torch.save({"model": model.state_dict(), "arm": "v9_wide", "d": a.d,
-                        "layers": a.layers, "heads": heads, "tile": a.tile,
-                        "steps": st, "val_ce": ce_v}, a.out.replace(".pt", "_last.pt"))
+                torch.save({**ckpt_meta(st), "val_ce": ce_v}, a.out)
+            torch.save({**ckpt_meta(st), "val_ce": ce_v}, a.out.replace(".pt", "_last.pt"))
     ce_v = eval_ce()
     emit({"stage": "final", "step": st, "val_ce": round(ce_v, 4),
           "best": round(best, 4), "elapsed_s": round(time.time() - t0),
           "mb_seen": round(st * a.batch * 1024 * a.accum / 1e6, 1),
           "bytes_per_param": round(st * a.batch * 1024 * a.accum / nparam)})
-    torch.save({"model": model.state_dict(), "arm": "v9_wide", "d": a.d,
-                "layers": a.layers, "heads": heads, "tile": a.tile,
-                "steps": st, "val_ce": ce_v}, a.out)
+    torch.save({**ckpt_meta(st), "val_ce": ce_v}, a.out)
 
 
 if __name__ == "__main__":

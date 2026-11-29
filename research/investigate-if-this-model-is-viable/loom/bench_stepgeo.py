@@ -22,6 +22,7 @@ import argparse
 import json
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -34,6 +35,14 @@ from v6 import Loom6, PersistentIndex  # noqa: E402
 from v2 import SharedPool  # noqa: E402
 from runv4 import ARMS, plant_random_repeats  # noqa: E402
 from runwide import ARM_OVERRIDES  # noqa: E402
+from textshards import PlainDataset  # noqa: E402
+
+
+def open_ds(path, seq_len):
+    fmt = json.loads((Path(path) / "manifest.json").read_text()).get("format", "")
+    cls = PlainDataset if fmt == "plain-symbols-v1" else TargetDataset
+    return cls(path, seq_len=seq_len)
+
 
 DEFAULT_SWEEP = [
     (4, 8, 1024),
@@ -43,6 +52,8 @@ DEFAULT_SWEEP = [
     (8, 2, 2048),
     (2, 4, 4096),
     (4, 2, 4096),
+    (32, 1, 1024),
+    (8, 1, 4096),
 ]
 
 
@@ -114,6 +125,7 @@ def main():
     ap.add_argument("--repeat_frac", type=float, default=0.3)
     ap.add_argument("--mem_gib", type=float, default=7.2)
     ap.add_argument("--sweep", default="")
+    ap.add_argument("--data_dir", default="/data/ornith-byte/plain/ts-train")
     a = ap.parse_args()
 
     torch.cuda.set_per_process_memory_fraction(a.mem_gib / 8.0, 0)
@@ -124,7 +136,7 @@ def main():
     trs = {}
     for _, _, sl in sweep:
         if sl not in trs:
-            trs[sl] = TargetDataset("/data/ornith-byte/targets/train-full", seq_len=sl)
+            trs[sl] = open_ds(a.data_dir, sl)
 
     rows = []
     best = 0.0
