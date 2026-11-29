@@ -19,6 +19,7 @@ than only the pass flag.
 import argparse
 import json
 import sys
+import time
 
 import torch
 import torch.nn.functional as F
@@ -56,6 +57,9 @@ def main():
                          "cap's truncation in the way")
     ap.add_argument("--tile", type=int, default=0,
                     help="model tile size; 0 keeps the checkpoint's 64")
+    ap.add_argument("--steps", type=int, default=0,
+                    help="generated steps to time after the join, against the "
+                         "same loop stepped from a 64-byte context")
     ap.add_argument("--ref", choices=["single", "windowed"], default="single",
                     help="windowed scores only the final window, which is what "
                          "makes a 4 MiB reference fit in 8 GB at all")
@@ -114,16 +118,50 @@ def main():
         lp = fl.step(int(ids[0, T]), copy_on=False)[0]
     diff = float((lp - ref_lp).abs().max())
     ce_loop = float(-lp[ids[0, T + 1]])
+    top1 = bool(int(lp.argmax()) == int(ref_lp.argmax()))
+
+    gen, step_ms = None, None
+    if a.steps:
+        # Step cost with the whole context already ingested, against the same
+        # loop stepped on a short stream: the claim is flat cost, so the two
+        # have to be measured the same way rather than asserted.
+        with torch.no_grad():
+            cur = int(lp.argmax())
+            fl.step(cur, copy_on=False)          # settle t = T + 1
+            torch.cuda.synchronize()
+            t0 = time.perf_counter()
+            for _ in range(a.steps):
+                lp = fl.step(cur, copy_on=False)[0]
+                cur = int(lp.argmax())
+                gen = (gen or []) + [cur]
+            torch.cuda.synchronize()
+            step_ms = (time.perf_counter() - t0) * 1000 / a.steps
+        short = FastLoop(model, 1)
+        short.reset()
+        with torch.no_grad():
+            for b in ids[0, :64].tolist():
+                short.step(b, copy_on=False)
+            torch.cuda.synchronize()
+            t0 = time.perf_counter()
+            for _ in range(a.steps):
+                short.step(cur, copy_on=False)
+            torch.cuda.synchronize()
+            short_ms = (time.perf_counter() - t0) * 1000 / a.steps
+        step_ms = {"ctx_steps_ms": round(step_ms, 3),
+                   "short_ctx_steps_ms": round(short_ms, 3),
+                   "ratio": round(step_ms / short_ms, 3)}
 
     print(json.dumps({
         "stage": "decode_after_prefill",
         "bytes": T, "window": a.window, "ckpt": a.ckpt,
         "max_abs_logprob_diff": float(f"{diff:.3e}"),
-        "top1_agree": bool(int(lp.argmax()) == int(ref_lp.argmax())),
+        "top1_agree": top1,
         "ref_ce": round(ce_ref, 6), "loop_ce": round(ce_loop, 6),
         "bank_rows_adopted": int(st["bank"].shape[1]) if st.get("bank") is not None else 0,
         "bank_cap": fl.bank_cap,
         "tile_idx": st["tile_idx"],
+        "generated": None if gen is None else "".join(map(chr, gen)),
+        "step_cost": step_ms,
         "pass": bool(diff < 1e-4),
         "reads": "equal logits means the loop is reading the prefill, so a long "
                  "context can be prefilled and then decoded from, not merely scored",
