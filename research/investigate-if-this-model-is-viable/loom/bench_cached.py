@@ -42,6 +42,34 @@ def verify(m, dev, T=1500, seed=0):
             "positions": picks}
 
 
+def verify_chunk(m, dev, T=1500, k=64, seed=0):
+    """Chunked stepping must equal a full prefill at every position.
+
+    The band guard in Stepper.byte only proves the *first* row of a call sees
+    far enough back; the rows after it are the ones _attn_mask would anchor
+    differently. So this walks the whole prefix in chunks and compares.
+    """
+    g = torch.Generator().manual_seed(seed)
+    ids = torch.randint(0, 256, (1, T + 1), generator=g).to(dev)
+    with torch.no_grad():
+        ref = m(ids, ids_cpu=ids.cpu())
+        if isinstance(ref, tuple):
+            ref = ref[0]
+        st = Stepper(m)
+        worst, agree, calls = 0.0, 0, 0
+        i = 0
+        while i <= T:
+            j = min(T + 1, i + k)
+            lg = st.chunk(ids[:, i:j])[0].float()
+            b = ref[0, i:j].float()
+            worst = max(worst, float((lg - b).abs().max()))
+            agree += int((lg.argmax(-1) == b.argmax(-1)).sum())
+            calls += 1
+            i = j
+    return {"chunk": k, "calls": calls, "max_absdiff": worst,
+            "argmax_agree": round(agree / (T + 1), 4)}
+
+
 def per_call(fn, reps, warm=2):
     for _ in range(warm):
         fn()
@@ -58,7 +86,6 @@ def main():
     ap.add_argument("--ckpt", default="/data/ornith-byte/runs/final_ts.pt")
     ap.add_argument("--ctx", default="512,1024,2048")
     ap.add_argument("--reps", type=int, default=5)
-    ap.add_argument("--prime", type=int, default=16, help="bytes timed after priming")
     ap.add_argument("--verify_only", action="store_true")
     a = ap.parse_args()
 
@@ -72,36 +99,38 @@ def main():
         print(json.dumps({"event": "cache_rejected",
                           "why": "logits differ from a full prefill; timings would measure another model"}))
         return
+    for k in (16, 64):
+        vc = verify_chunk(m, dev, k=k)
+        print(json.dumps({"event": "verify_chunk", **vc}))
+        if vc["max_absdiff"] > 2e-3 or vc["argmax_agree"] < 1.0:
+            print(json.dumps({"event": "chunk_rejected", "chunk": k,
+                              "why": "rows past the first in a call see too far back"}))
+            return
     if a.verify_only:
         return
 
     g = torch.Generator().manual_seed(1)
     for L in [int(x) for x in a.ctx.split(",")]:
-        ids = torch.randint(0, 256, (1, L + a.prime + 1), generator=g).to(dev)
+        ids = torch.randint(0, 256, (1, L + 128), generator=g).to(dev)
         head = ids[:, :L]
         with torch.no_grad():
             rec = per_call(lambda: m(head, ids_cpu=head.cpu()), a.reps)
+        row = {"event": "decode", "ctx": L,
+               "recompute_ms": round(rec * 1e3, 3),
+               "recompute_Bps": round(1 / rec, 1)}
+        for k in (1, 16, 64):
             st = Stepper(m)
-            for i in range(L):
-                st.byte(ids[:, i:i + 1])
+            st.chunk(head)                       # primes L bytes, splitting at band edges
             nxt = L
-            cache = per_call(lambda: st.byte(ids[:, nxt:nxt + 1]), a.reps)
-            t0 = time.perf_counter()
-            for i in range(L, L + a.prime):
-                st.byte(ids[:, i:i + 1])
-            torch.cuda.synchronize()
-            cache2 = (time.perf_counter() - t0) / a.prime
-        keys = sum(0 if k is None else k.numel() for k in st.k)
-        print(json.dumps({
-            "event": "decode", "ctx": L,
-            "recompute_ms": round(rec * 1e3, 3),
-            "cached_ms": round(min(cache, cache2) * 1e3, 3),
-            "cached_ms_steady": round(cache2 * 1e3, 3),
-            "speedup": round(rec / min(cache, cache2), 1),
-            "recompute_Bps": round(1 / rec, 1),
-            "cached_Bps": round(1 / min(cache, cache2), 1),
-            "state_MB": round(keys * 4 / 2**20, 1),
-        }))
+            fn = lambda st=st, nxt=nxt, k=k: st.chunk(ids[:, nxt:nxt + k])
+            ms = per_call(fn, a.reps) / k
+            row[f"chunk{k}_ms"] = round(ms * 1e3, 3)
+            row[f"chunk{k}_Bps"] = round(1 / ms, 1)
+            row[f"chunk{k}_x"] = round(rec / ms, 1)
+            if k == 64:
+                row["state_MB"] = round(sum(0 if x is None else x.numel()
+                                            for x in st.k) * 4 / 2 ** 20, 1)
+        print(json.dumps(row))
 
 
 if __name__ == "__main__":
