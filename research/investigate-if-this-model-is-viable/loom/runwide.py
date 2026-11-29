@@ -62,6 +62,15 @@ def main():
     ap.add_argument("--minutes", type=float, default=60.0)
     ap.add_argument("--eval_every", type=int, default=2000)
     ap.add_argument("--pc_weight", type=float, default=0.1)
+    ap.add_argument("--open_gates", type=int, default=1,
+                    help="open OrganGates at construction. Loom5 registers each "
+                         "organ gate at alpha=0, so tanh(alpha)=0 and the organ "
+                         "contributes nothing until something calls open_(); "
+                         "without this the organ compute is paid and its output "
+                         "is not.")
+    ap.add_argument("--eval_n", type=int, default=8,
+                    help="val windows per eval. Eight of 544 windows is 1.5%% of "
+                         "the val set and scored about 0.5 nats better than 64.")
     ap.add_argument("--distill", type=float, default=0.0)
     ap.add_argument("--repeat_frac", type=float, default=0.3)
     ap.add_argument("--seed", type=int, default=0)
@@ -107,6 +116,10 @@ def main():
         # experts with a 2d hidden instead of four with 4d.
         model.pool = SharedPool(a.d, a.layers, experts=2, hidden=2 * a.d).to(dev)
     nparam = sum(p.numel() for p in model.parameters())
+    if a.open_gates and hasattr(model, "gates") and model.gates.names:
+        for name in model.gates.names:
+            model.gates.open_(name)
+    gate_values = model.gates.values() if hasattr(model, "gates") else {}
     if a.init:
         # A second stage starts from the first stage's weights but its own
         # optimiser state: the point is a new corpus distribution, not a
@@ -137,9 +150,12 @@ def main():
           "params": nparam, "tile": a.tile, "batch": a.batch, "accum": a.accum,
           "arm": a.arm, "overrides": ARM_OVERRIDES[a.arm],
           "effective_bytes_per_step": a.batch * 1024 * a.accum,
-          "lr": a.lr, "steps_budget": a.steps, "minutes_budget": a.minutes})
+          "lr": a.lr, "steps_budget": a.steps, "minutes_budget": a.minutes,
+          "gate_values": gate_values, "eval_n": a.eval_n})
 
-    def eval_ce(n=8):
+    def eval_ce(n=None):
+        n = a.eval_n if n is None else n
+
         model.eval()
         tot = 0.0
         with torch.no_grad():
