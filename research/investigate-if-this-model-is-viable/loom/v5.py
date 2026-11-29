@@ -166,11 +166,11 @@ class LoomBlock5(LoomBlock):
         else:
             keys = torch.cat([sk, k], dim=2)
             vals = torch.cat([sv, v], dim=2)
-        idx = torch.arange(T, device=x.device)
-        causal = idx[None, :] <= idx[:, None]
-        fixed = torch.ones(T, keys.shape[2] - T, dtype=torch.bool, device=x.device)
-        mask = torch.cat([fixed, causal], dim=1)
-        y = F.scaled_dot_product_attention(q, keys, vals, attn_mask=mask[None, None])
+        # the shared, cached builder: same sinks-all + causal-in-tile mask, built
+        # once per (T, K, device) instead of on every one of the 8 x 16 calls,
+        # and the single place a wider query block has to redefine visibility.
+        mask = self._attn_mask(T, keys.shape[2], x.device)
+        y = F.scaled_dot_product_attention(q, keys, vals, attn_mask=mask)
         x = x + self.out(y.transpose(1, 2).reshape(B, T, -1))
         if self.exact and bank is not None and bank.shape[1] > 0:
             qs = self.sq(x)                                     # (B, T, d)
