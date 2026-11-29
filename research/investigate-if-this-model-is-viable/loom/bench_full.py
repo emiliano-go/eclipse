@@ -144,14 +144,18 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--total", type=int, default=65536)
     ap.add_argument("--hops", type=int, default=2)
+    ap.add_argument("--far", type=int, default=FAR,
+                    help="minimum distance; 192 applies the same machinery "
+                         "to the band just past the model's own reach")
     a = ap.parse_args()
 
     doc = longest_document()
     stream = doc[:a.total]
     t0 = time.perf_counter()
-    recs = collect(stream, far=FAR, hops=a.hops)
+    recs = collect(stream, far=a.far, hops=a.hops)
     host_s = time.perf_counter() - t0
     print(json.dumps({"stage": "collect", "doc": len(doc), "stream": len(stream),
+                      "far": a.far,
                       "positions_with_candidates": len(recs),
                       "share": round(len(recs) / len(stream), 4),
                       "host_seconds": round(host_s, 1)}), flush=True)
