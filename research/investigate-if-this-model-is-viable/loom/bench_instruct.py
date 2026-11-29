@@ -88,7 +88,11 @@ def main() -> None:
     a = ap.parse_args()
 
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    docs = load_docs(a.n)
+    # Headers that never name a word would score zero no matter what the model
+    # writes, so the sample is restricted to headers that do name words.
+    pool = load_docs(a.n * 4)
+    docs = [d for d in pool if len(parse(d)[2]) >= 2][: a.n]
+    print("headers with a Words line: %d of the first %d" % (len(docs), len(pool)))
     for ckpt in a.ckpt:
         ck = torch.load(ckpt, map_location=dev, weights_only=False)
         model = build(ck, dev)
