@@ -1,0 +1,117 @@
+{
+ "ckpt": "/data/ornith-byte/runs/organinit_lean.pt",
+ "rows": [
+  {
+   "total": 131072,
+   "bits": "32",
+   "bpb": 4.6219,
+   "exact_frac": 0.0,
+   "first_byte_frac": 0.0,
+   "mean_digits_right": 0.0
+  },
+  {
+   "total": 131072,
+   "bits": "8",
+   "bpb": 4.6202,
+   "exact_frac": 0.0,
+   "first_byte_frac": 0.0,
+   "mean_digits_right": 0.0
+  },
+  {
+   "total": 131072,
+   "bits": "6",
+   "bpb": 4.645,
+   "exact_frac": 0.0,
+   "first_byte_frac": 0.0,
+   "mean_digits_right": 0.0
+  },
+  {
+   "total": 131072,
+   "bits": "5",
+   "bpb": 4.6435,
+   "exact_frac": 0.0,
+   "first_byte_frac": 0.0,
+   "mean_digits_right": 0.0
+  },
+  {
+   "total": 131072,
+   "bits": "4",
+   "bpb": 4.6955,
+   "exact_frac": 0.0,
+   "first_byte_frac": 0.0,
+   "mean_digits_right": 0.0
+  },
+  {
+   "total": 131072,
+   "bits": "3",
+   "bpb": 5.4397,
+   "exact_frac": 0.0,
+   "first_byte_frac": 0.0,
+   "mean_digits_right": 0.0
+  },
+  {
+   "total": 131072,
+   "bits": "2",
+   "bpb": 47.7928,
+   "exact_frac": 0.0,
+   "first_byte_frac": 0.0,
+   "mean_digits_right": 0.0
+  },
+  {
+   "total": 1048576,
+   "bits": "32",
+   "bpb": 4.6044,
+   "exact_frac": 0.0,
+   "first_byte_frac": 0.0,
+   "mean_digits_right": 0.0
+  },
+  {
+   "total": 1048576,
+   "bits": "8",
+   "bpb": 4.6029,
+   "exact_frac": 0.0,
+   "first_byte_frac": 0.0,
+   "mean_digits_right": 0.0
+  },
+  {
+   "total": 1048576,
+   "bits": "6",
+   "bpb": 4.6274,
+   "exact_frac": 0.0,
+   "first_byte_frac": 0.0,
+   "mean_digits_right": 0.0
+  },
+  {
+   "total": 1048576,
+   "bits": "5",
+   "bpb": 4.6261,
+   "exact_frac": 0.0,
+   "first_byte_frac": 0.0,
+   "mean_digits_right": 0.0
+  },
+  {
+   "total": 1048576,
+   "bits": "4",
+   "bpb": 4.6785,
+   "exact_frac": 0.0,
+   "first_byte_frac": 0.0,
+   "mean_digits_right": 0.0
+  },
+  {
+   "total": 1048576,
+   "bits": "3",
+   "bpb": 5.4193,
+   "exact_frac": 0.0,
+   "first_byte_frac": 0.0,
+   "mean_digits_right": 0.0
+  },
+  {
+   "total": 1048576,
+   "bits": "2",
+   "bpb": 47.7824,
+   "exact_frac": 0.0,
+   "first_byte_frac": 0.0,
+   "mean_digits_right": 0.0
+  }
+ ]
+}
