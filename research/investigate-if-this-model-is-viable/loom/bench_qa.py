@@ -37,6 +37,7 @@ sys.path.insert(0, "/home/eclipse/Documents/GitHub/research/investigate-if-this-
 from loomloop_fast import load_model  # noqa: E402
 from v6 import PersistentIndex  # noqa: E402
 from bench_needle import Table16  # noqa: E402
+from bench_reason import load_any  # noqa: E402
 
 dev = "cuda"
 WIKI = "/data/ornith-byte/text/simplewiki_20231101.txt"
@@ -191,6 +192,7 @@ def main() -> None:
     ap.add_argument("--digits", type=int, default=6)
     ap.add_argument("--weights", default="0.25,0.5,0.75,1.0")
     ap.add_argument("--organ_chunk", type=int, default=4096)
+    ap.add_argument("--ckpt", default="/data/ornith-byte/runs/final_ts.pt")
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
 
@@ -224,7 +226,7 @@ def main() -> None:
                       "against_doc_bytes": round(q_us * 1000 / len(doc), 4)}),
           flush=True)
 
-    model = load_model("/data/ornith-byte/loom8_v7.pt")
+    model = load_any(a.ckpt)
     all_answers = {}
     got = run_arm(lambda r: base_step(model, r), rows, a.digits,
                   lambda k, lg: (None, None))
@@ -252,7 +254,8 @@ def main() -> None:
     # Organ arm: fill the model's own index by reading the document once, then
     # read only, so the questions cannot write back into what they read.
     bits = 18
-    pi = PersistentIndex(table_bits=bits, d=128, device=dev)
+    pi = PersistentIndex(table_bits=bits,
+                         d=int(model.emb.weight.shape[1]), device=dev)
     organ_mb = round((pi.size * 128 * 4 + pi.size * (8 + 8 + 4 + 4)) / 2**20, 1)
     t0 = time.perf_counter()
     step = a.organ_chunk

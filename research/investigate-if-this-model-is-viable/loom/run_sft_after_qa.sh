@@ -21,6 +21,22 @@ OUT=${OUT:-/data/ornith-byte/runs/sft25.pt}
 while pgrep -f 'bench_qa[.]py' > /dev/null; do sleep 15; done
 sleep 5
 
+# Retrieval inside the reasoning loop, which is the question the document run
+# opens: whether a question phrased differently from the answering sentence can
+# be served by rewriting the query rather than widening the key.
+echo "=== reason start $(date -Is) ==="
+"$PY" -u bench_reason.py --total 1048576 --facts 32 --topk 1,2,3 \
+  --out /tmp/reason1mb.json > /tmp/reason1mb.log 2>&1
+echo "=== reason done $(date -Is) ==="
+
+# Addressing bypass: force the summary stored for the tile that holds a planted
+# fact into the read path. If the digits still do not come out, the value format
+# is the defect rather than the query.
+echo "=== bypass start $(date -Is) ==="
+"$PY" -u probe_addrbypass.py --total 98304 --facts 6 \
+  --out /tmp/bypass.json > /tmp/bypass.log 2>&1
+echo "=== bypass done $(date -Is) ==="
+
 echo "=== sft start $(date -Is) ==="
 "$PY" -u runwide.py --minutes "$SFT_MIN" --arm lean --d 256 --layers 8 --tile 1024 \
   --batch "$BATCH" --accum "$ACCUM" --repeat_frac 0 --lr 8e-5 --warmup 120 \
