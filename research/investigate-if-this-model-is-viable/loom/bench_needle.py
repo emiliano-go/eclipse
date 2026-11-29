@@ -177,6 +177,9 @@ class Table8:
                 int(np.searchsorted(self.sk, np.uint64(cue), side="right")))
     def thread(self, cue, length):
         return thread(self.sk, self.sv, self.sp, cue, length)
+    def occurrences(self, cue):
+        lo, hi = self.bounds(cue)
+        return self.sp[lo:hi]
 
 
 class Table16:
@@ -214,9 +217,133 @@ class Table16:
             hi = ((hi << 8) | (lo >> 56)) & MASK
             lo = ((lo << 8) | byte) & MASK
         return bytes(got), src
+    def occurrences(self, cue):
+        lo, hi = self.bounds(cue)
+        return self.sp[lo:hi]
 
 
-TABLES = {8: Table8, 16: Table16}
+class TableAdaptive:
+    """Eight-byte cue, widened to sixteen only where eight bytes are ambiguous.
+
+    Sixteen-byte cues recovered every planted fact at 64 MB and eight-byte cues
+    recovered one in twenty, so width is what failed; but the sixteen-byte table
+    costs 21 bytes per position against 13. A cue that occurs once already
+    identifies its position, and only a cue that answers with more than one
+    distinct byte needs the older eight bytes. So the primary table stays eight
+    bytes and the second table holds one row per entry of an ambiguous group,
+    for as long as the position has sixteen bytes behind it.
+    """
+    w = 8
+    def __init__(self, buf):
+        a = cue_ints(buf, 8)                       # a[i] = buf[i:i+8]
+        n = len(buf) - 8
+        keys = a[:n].copy()
+        vals = buf[8:8 + n].copy()
+        order = np.argsort(keys, kind="stable")
+        sk = keys[order]
+        sv = vals[order]
+        sp = order.astype(np.int32)
+        del keys, vals, order
+        # A group is one eight-byte cue. Count the distinct bytes it answers
+        # with; more than one means eight bytes cannot choose, which is the
+        # only case the older eight bytes can help.
+        new_group = np.ones(n, dtype=bool)
+        if n > 1:
+            new_group[1:] = sk[1:] != sk[:-1]
+        gid = np.cumsum(new_group) - 1
+        within = np.lexsort((sv, gid))
+        g_sorted = gid[within]
+        v_sorted = sv[within]
+        first_v = np.ones(n, dtype=bool)
+        if n > 1:
+            first_v[1:] = ((g_sorted[1:] != g_sorted[:-1]) |
+                           (v_sorted[1:] != v_sorted[:-1]))
+        count = int(gid[-1]) + 1 if n else 0
+        distinct = np.bincount(g_sorted[first_v], minlength=count)
+        ambiguous = distinct[gid] > 1
+        del within, g_sorted, v_sorted, first_v, distinct, new_group, gid
+        self.sk, self.sv, self.sp = sk, sv, sp
+        take = np.flatnonzero(ambiguous)
+        del ambiguous
+        # Positions with fewer than sixteen bytes behind them have no second
+        # half to record; they are the first few bytes of the haystack and no
+        # planted fact sits there.
+        keep = take[sp[take] >= 16]
+        pos = sp[keep].astype(np.int64)
+        hi = a[pos - 8]
+        lo = sk[keep]
+        exk = _mix_np(hi ^ (lo * np.uint64(PRIME)))
+        o = np.argsort(exk, kind="stable")
+        self.ek = exk[o]
+        self.ep = sp[keep][o]
+        self.ev = sv[keep][o]
+        self.n_extra = int(len(self.ek))
+        self.n_ambiguous = int(len(take))
+        del take, keep, pos, hi, lo, exk, o
+    @property
+    def n(self):
+        return len(self.sk)
+    @property
+    def bytes_per_entry(self):
+        n = max(1, self.n)
+        return 13.0 + 13.0 * self.n_extra / n
+    def cue(self, buf, pos):
+        lo = cue_at(buf, pos)
+        hi = int.from_bytes(buf[pos - 16:pos - 8].tobytes(), "big") if pos >= 16 else -1
+        return (hi, lo)
+    def _step(self, hi, lo):
+        """One byte for a cue, and the position it came from."""
+        p0 = int(np.searchsorted(self.sk, np.uint64(lo), side="left"))
+        p1 = int(np.searchsorted(self.sk, np.uint64(lo), side="right"))
+        if p1 == p0:
+            return None, None
+        if p1 - p0 == 1 or hi < 0:
+            return int(self.sv[p1 - 1]), int(self.sp[p1 - 1])
+        k = np.uint64(_mix_py(hi ^ ((lo * PRIME) & MASK)))
+        i = int(np.searchsorted(self.ek, k, side="right")) - 1
+        if i < 0 or int(self.ek[i]) != int(k):
+            return int(self.sv[p1 - 1]), int(self.sp[p1 - 1])
+        return int(self.ev[i]), int(self.ep[i])
+    def thread(self, cue, length):
+        hi, lo = cue
+        got = []
+        src = None
+        for _ in range(length):
+            byte, p = self._step(hi, lo)
+            if byte is None:
+                break
+            if src is None:
+                src = p
+            got.append(byte)
+            hi = ((hi << 8) | (lo >> 56)) & MASK if hi >= 0 else -1
+            lo = ((lo << 8) | byte) & MASK
+        return bytes(got), src
+    def occurrences(self, cue):
+        """Every stored position this cue can reach, not just the one read.
+
+        Reading picks one of them; this is the ceiling for any read rule that
+        could tell them apart, and it has to follow the same widening, or the
+        adaptive arm would be scored against a table it never consults.
+        """
+        hi, lo = cue
+        p0 = int(np.searchsorted(self.sk, np.uint64(lo), side="left"))
+        p1 = int(np.searchsorted(self.sk, np.uint64(lo), side="right"))
+        if p1 - p0 <= 1 or hi < 0:
+            return self.sp[p0:p1]
+        k = np.uint64(_mix_py(hi ^ ((lo * PRIME) & MASK)))
+        e0 = int(np.searchsorted(self.ek, k, side="left"))
+        e1 = int(np.searchsorted(self.ek, k, side="right"))
+        return self.ep[e0:e1]
+    def extra_frac(self):
+        return round(self.n_extra / max(1, self.n), 4)
+
+
+def _occurrences_sp(sp, bounds_fn, cue):
+    lo, hi = bounds_fn(cue)
+    return sp[lo:hi]
+
+
+TABLES = {"8": Table8, "16": Table16, "adaptive": TableAdaptive}
 
 
 ALPHA = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -292,11 +419,15 @@ def main():
                     help="haystack size in MB")
     ap.add_argument("--needles", type=int, default=96)
     ap.add_argument("--offset", type=int, default=0)
-    ap.add_argument("--key_bytes", type=int, default=8, choices=(8, 16),
-                    help="cue width. Sixteen is the width the key-width "
-                         "probe asked for on repeated names.")
+    ap.add_argument("--key_bytes", default="8",
+                    help="cue width: 8, 16, or adaptive, which keeps eight "
+                         "bytes and stores the older eight only where eight "
+                         "bytes answer with more than one distinct byte.")
     ap.add_argument("--out", default="/tmp/needle.json")
     a = ap.parse_args()
+    key = str(a.key_bytes).lower()
+    if key not in TABLES:
+        ap.error("--key_bytes must be 8, 16 or adaptive")
 
     rng = np.random.default_rng(0)
     rows = []
@@ -325,7 +456,7 @@ def main():
             hayb = np.frombuffer(haybytes, dtype=np.uint8)
 
             t0 = time.perf_counter()
-            tbl = TABLES[a.key_bytes](hayb)
+            tbl = TABLES[key](hayb)
             build_s = time.perf_counter() - t0
 
             per_band = {b: [0, 0] for b in BANDS}
@@ -347,9 +478,9 @@ def main():
                 # counts how often the fact's own occurrence is still present,
                 # which is the ceiling for any read rule that can tell
                 # occurrences apart.
-                lo, hi = tbl.bounds(cue)
-                occs.append(hi - lo)
-                reachable += bool(np.any(tbl.sp[lo:hi] == f["token_at"] - tbl.w))
+                locs = tbl.occurrences(cue)
+                occs.append(len(locs))
+                reachable += bool(np.any(locs == f["token_at"] - tbl.w))
                 need.append(min_unique_context(haybytes, f["cue_at"]))
                 depth = size - f["token_at"]
                 depths.append(depth)
@@ -380,6 +511,9 @@ def main():
                 "index_entries": int(tbl.n),
                 "index_mb": round(tbl.n * tbl.bytes_per_entry / 2**20, 1),
                 "key_bytes": tbl.w,
+                "cue": key,
+                "extra_frac": (tbl.extra_frac()
+                               if hasattr(tbl, "extra_frac") else None),
                 "build_s": round(build_s, 2),
                 "us_per_lookup": round(1e6 * lookup_s / max(1, n * tbl.w), 2),
             }
