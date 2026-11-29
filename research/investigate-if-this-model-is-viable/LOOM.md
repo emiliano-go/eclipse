@@ -1921,3 +1921,57 @@ Honest framing: 18 ms for a 3.1M model is *torch*, not LOOM. A C++ runtime
 (llama.cpp class) pays ~1 us per launch, which is why the same arithmetic is
 milliseconds there. The architecture-level claim survives untouched, because
 what the thesis needs is the *slope* with context, and the slope is ~0.
+
+## 55. Consolidation was aimed wrong; the aligned objective is a 4.4% win
+
+### 55.1 The bug is the objective, not the learning rate
+
+`sleep.py stage1_consolidate` minimises `F.mse_loss(read, z)` where
+`read = slow.step(z, mems, i)`. So it trains `read_proj` to RECONSTRUCT the
+tile summary `z`. But `read` is never an output: it is added into the input
+embedding of the next tile (the `read_vec` injection). The objective therefore
+teaches the model to inject a reconstruction of its own summary into the
+residual stream, which is not a next-byte objective. Every learning-rate sweep
+results followed from this: +0.153 BPB at 1e-3, +0.158 at 1e-4, +0.0014 at
+1e-5, and `read_proj.weight` moving 41% toward echoing `z`.
+
+### 55.2 What the memory actually contributes (ablation, loom8_v7.pt, 8 docs)
+
+| variant | held-out CE | cost of removing |
+|---|---|---|
+| full | 0.54447 | - |
+| bank gate off | 0.54395 | **-0.00052** (the bank slightly HURTS) |
+| slow path off | 0.55711 | **+0.01264** (the delta path carries real signal) |
+| both off | 0.55678 | +0.01231 |
+
+So: consolidation must write into the delta path, the bank is not worth
+training at this scale, and the entire headroom being wasted was ~0.013 nats.
+
+### 55.3 The fix: rehearsal-as-consolidation through the memory interface
+
+`consolidate2.py`: sample tiles from the model's OWN training data, keep the
+highest-surprise ones (the bytes it predicts worst), and take gradient steps on
+plain next-byte CE with ONLY `slow.*` trainable and everything else frozen.
+Because the trainable set is the memory interface alone, catastrophic forgetting
+elsewhere is structurally impossible, and the objective is aligned by
+construction because it is the deployment objective.
+
+Measured on loom8_v7.pt, 16 val docs, 4 steps:
+
+| rehearsal set | held-out CE | mean paired delta | worst doc |
+|---|---|---|---|
+| 12 tiles, lr 1e-4 | 0.66407 -> **0.63517** | **-0.0289** | +0.01162 |
+| 4 tiles, lr 3e-4 | 0.66407 -> 0.64921 | -0.0149 | +0.02705 |
+
+A 4.4% held-out improvement in four narrow-parameter steps, against the old
+objective's +0.15 BPB *damage*. Two orders of magnitude, and the sign flipped.
+
+The remaining defect is honest: the worst single document regresses by +0.012
+because the rehearsal set draws from too few source documents. Capping tiles per
+document is the test in flight.
+
+Note the size of the effect: -0.029 nats is larger than the delta path's entire
+0.013-nat contribution, so this is not merely restoring a channel. `read_vec`
+is injected at every position, so it acts as a global conditioning signal, and
+that signal had been tuned against the wrong target.
+
