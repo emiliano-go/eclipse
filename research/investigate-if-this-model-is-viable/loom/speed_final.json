@@ -1,0 +1,68 @@
+{
+ "ckpt": "/data/ornith-byte/runs/final_ts.pt",
+ "rows": [
+  {
+   "label": "fp32",
+   "phase": "prefill",
+   "ctx": 128,
+   "ms": 6.97,
+   "bytes_s": 18370.6
+  },
+  {
+   "label": "fp32",
+   "phase": "prefill",
+   "ctx": 512,
+   "ms": 7.55,
+   "bytes_s": 67781.8
+  },
+  {
+   "label": "fp32",
+   "phase": "prefill",
+   "ctx": 1024,
+   "ms": 8.39,
+   "bytes_s": 122010.2
+  },
+  {
+   "label": "fp32",
+   "phase": "decode",
+   "ctx": 512,
+   "ms_per_byte": 7.7,
+   "bytes_s": 129.9
+  },
+  {
+   "label": "4-bit-sim",
+   "phase": "prefill",
+   "ctx": 128,
+   "ms": 7.4,
+   "bytes_s": 17306.6
+  },
+  {
+   "label": "4-bit-sim",
+   "phase": "prefill",
+   "ctx": 512,
+   "ms": 7.25,
+   "bytes_s": 70622.3
+  },
+  {
+   "label": "4-bit-sim",
+   "phase": "prefill",
+   "ctx": 1024,
+   "ms": 7.87,
+   "bytes_s": 130117.7
+  },
+  {
+   "label": "4-bit-sim",
+   "phase": "decode",
+   "ctx": 512,
+   "ms_per_byte": 7.46,
+   "bytes_s": 134.1
+  },
+  {
+   "stage": "params",
+   "n": 8541952,
+   "fp32_mb": 32.6,
+   "int8_mb": 8.1,
+   "int4_mb": 4.1
+  }
+ ]
+}

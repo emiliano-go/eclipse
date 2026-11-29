@@ -26,12 +26,20 @@ import bench_qa as Q
 BITS = {"32": None, "8": 127, "6": 31, "5": 15, "4": 7, "3": 3, "2": 1}
 
 
-def round_(model, q):
-    """Round every Linear weight to q steps per output channel, in place."""
+def round_(model, q, pertensor=False):
+    """Round every Linear weight to q steps, in place.
+
+    Per channel is what real post-training quantization uses and is the
+    optimistic case. Per tensor shares one scale across the whole matrix,
+    which is harsher and is what a naive kernel does.
+    """
     for m in model.modules():
         if isinstance(m, torch.nn.Linear) and m.weight is not None:
             w = m.weight.data
-            scale = w.abs().amax(dim=1, keepdim=True).clamp_min(1e-12) / q
+            if pertensor:
+                scale = w.abs().amax().clamp_min(1e-12) / q
+            else:
+                scale = w.abs().amax(dim=1, keepdim=True).clamp_min(1e-12) / q
             w.copy_(torch.round(w / scale).clamp(-q, q) * scale)
 
 
@@ -53,8 +61,17 @@ def main() -> None:
     ap.add_argument("--digits", type=int, default=6)
     ap.add_argument("--bpb_rows", type=int, default=8)
     ap.add_argument("--ckpt", default="/data/ornith-byte/runs/final_ts.pt")
+    ap.add_argument("--bits", default=None,
+                    help="comma list from 32,8,6,5,4,3,2; default all")
+    ap.add_argument("--pertensor", action="store_true",
+                    help="one scale per matrix instead of per output channel")
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
+
+    wanted = list(BITS.items())
+    if a.bits:
+        keep = a.bits.split(",")
+        wanted = [(k, v) for k, v in BITS.items() if k in keep]
 
     model = Q.load_any(a.ckpt)
     base = {k: v.detach().clone() for k, v in model.state_dict().items()}
@@ -68,10 +85,10 @@ def main() -> None:
         print(json.dumps({"stage": "doc", "total": total, "facts": len(planted),
                           "bpb_rows": nrow}), flush=True)
 
-        for name, q in BITS.items():
+        for name, q in wanted:
             model.load_state_dict(base)
             if q is not None:
-                round_(model, q)
+                round_(model, q, a.pertensor)
 
             def step(r):
                 lg = Q.base_step(model, r)
@@ -84,7 +101,8 @@ def main() -> None:
             ans = Q.run_arm(step, rows, a.digits,
                             lambda k, lg: (None, None))["answers"]
             s = Q.score(ans, planted)
-            row = {"total": total, "bits": name, "bpb": round(b, 4), **s}
+            row = {"total": total, "bits": name, "pertensor": a.pertensor,
+                   "bpb": round(b, 4), **s}
             res.append(row)
             print(json.dumps(row), flush=True)
 
