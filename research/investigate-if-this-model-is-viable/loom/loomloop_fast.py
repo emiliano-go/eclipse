@@ -200,6 +200,74 @@ class FastLoop:
         return lp.scatter(1, self.nb_t[:, None],
                           torch.where(live, mix, cur)[:, None])
 
+    def adopt(self, st, tail=None):
+        """Continue from a prefill's state dict (v6.forward state_out=).
+
+        The prefill keeps its state as contiguous tensors that grow; the loop
+        keeps a 192-slot ring and a bank_cap-slot bank written round-robin.
+        Same mathematics, different layout, so this maps one onto the other:
+
+          * ring: prefill position p belongs in slot S + p % 192, and the ring
+            holds the last 128 completed post-RoPE keys in order;
+          * bank: the prefill appends every tile summary, the loop keeps the
+            last bank_cap and overwrites slot n % bank_cap. Loading the last
+            bank_cap rows into those slots leaves bank_n where the next write
+            lands on the oldest one, which is what round-robin would have done;
+          * mask: min(t, 128 + t % 64) preceding bytes, and at a tile-aligned
+            join that is exactly the 128 the ring just received.
+
+        A prefill state is tile-aligned by construction, so t % tile == 0 here.
+
+        The per-byte index is not part of this state. A long prefill stores into
+        persistent_index, not into the loop's ByteIndex, so after adopting the
+        copy gate knows only the bytes generated since the join -- it cannot
+        copy out of the prefill. That is a property of the index, not of the
+        state handoff.
+        """
+        t = int(st["t"])
+        if t % self.tile:
+            raise ValueError(f"prefill state is not tile-aligned: "
+                             f"t={t} tile={self.tile}")
+        S = self.S
+        for li, blk in enumerate(self.m.blocks):
+            self.kbuf[li].zero_()
+            self.vbuf[li].zero_()
+            self.kbuf[li][:, :, :S] = blk.sink_k.unsqueeze(0)
+            self.vbuf[li][:, :, :S] = blk.sink_v.unsqueeze(0)
+            k, v = st["wbufs"][li]
+            if k is not None and k.shape[2] > 0:
+                n = k.shape[2]
+                slots = (torch.arange(t - n, t, device=dev) % 192) + S
+                self.kbuf[li].index_copy_(2, slots, k)
+                self.vbuf[li].index_copy_(2, slots, v)
+        self.mask.zero_()
+        self.mask[0, 0, 0, :S] = True
+        nprev = min(t, 128 + t % self.tile)
+        self.mask[0, 0, 0, S:] = ((t - self.offs) % 192) <= nprev
+        bank = st.get("bank")
+        self.bank.zero_()
+        self.bank_bias.fill_(-1e9)
+        self.bank_n = 0
+        if bank is not None and bank.shape[1] > 0:
+            nb = bank.shape[1]
+            keep = min(nb, self.bank_cap)
+            rows = torch.arange(nb - keep, nb, device=dev)
+            slots = rows % self.bank_cap
+            self.bank[:, slots] = bank[:, -keep:]
+            self.bank_bias[0, 0, slots] = 0.0
+            self.bank_n = nb
+        if st.get("read_vec") is not None:
+            self.read_vec.copy_(st["read_vec"])
+        if self.mems is not None and st.get("mems") is not None:
+            for mine, theirs in zip(self.mems, st["mems"]):
+                mine.copy_(theirs)
+        self.tile_idx = int(st["tile_idx"])
+        self.t = t
+        self.tile_n = 0
+        self.hs.zero_()
+        self.tail = [list(tail or []) for _ in range(self.B)]
+        return self
+
     def _boundary(self):
         m = self.m
         self.tile_n = 0

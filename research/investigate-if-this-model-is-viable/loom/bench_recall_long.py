@@ -193,9 +193,14 @@ def main():
     ap.add_argument("--window", type=int, default=2048)
     ap.add_argument("--reps", type=int, default=8)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--data", default="/data/ornith-byte/targets/val-full",
+                    help="train-full makes the background non-repeating, which "
+                         "removes the cycling confound from the capacity column; "
+                         "its cost is a memorising base arm, so read hit rates "
+                         "from that run, not the base rank")
     a = ap.parse_args()
 
-    va = TargetDataset("/data/ornith-byte/targets/val-full", seq_len=1024)
+    va = TargetDataset(a.data, seq_len=1024)
     model = load_model(a.ckpt)
     model.tile = a.tile
 
