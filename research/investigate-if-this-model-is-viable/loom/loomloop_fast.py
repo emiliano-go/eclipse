@@ -161,9 +161,28 @@ class FastLoop:
         x = m.emb(self.byte_t[:, None])
         if m.slow is not None:
             x = x + self.read_vec[:, None, :]
-        for li, blk in enumerate(m.blocks):
-            x = self._block(li, blk, x)
-            self.hs[:, li] += x[:, 0].float()
+        # n_passes > 1 is inference-time thinking in its only no-training form:
+        # the same block stack is applied k times to the same hidden state with
+        # the same tile KV, so a byte costs k forward passes and no parameter is
+        # added. hs accumulates only on the last pass, so the bank sees exactly
+        # the statistics it would with one pass. Default 1 is bit-identical.
+        npass = int(getattr(m, "n_passes", 1))
+        x0 = x
+        for _p in range(npass):
+            for li, blk in enumerate(m.blocks):
+                x = self._block(li, blk, x)
+                if _p == npass - 1:
+                    self.hs[:, li] += x[:, 0].float()
+            if _p != npass - 1:
+                # Un-stabilised looping diverges (CE becomes NaN by two passes),
+                # because each pass adds a residual and the norm compounds. Rescale
+                # to the pre-loop magnitude so the passes can only change the
+                # DIRECTION of the state, not its size -- the standard
+                # norm-preserving iteration. Skipped when npass == 1, so single
+                # pass stays bit-identical.
+                nx = x.norm(dim=-1, keepdim=True)
+                n0 = x0.norm(dim=-1, keepdim=True)
+                x = x * (n0 / (nx + 1e-6))
         base_lp = F.log_softmax(F.linear(rms(x, m.norm.weight),
                                          m.emb.weight)[:, 0].float(), -1)
         live = self.hit_t.squeeze(-1) > 0
