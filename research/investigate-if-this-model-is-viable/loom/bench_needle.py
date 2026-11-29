@@ -120,6 +120,105 @@ def thread(sk, sv, sp, cue: int, length: int):
     return bytes(got), src
 
 
+
+def _mix_np(x):
+    """splitmix64 finaliser over a uint64 array, so a 128-bit cue fits a u64."""
+    u = np.uint64
+    x = x + u(0x9E3779B97F4A7C15)
+    x = (x ^ (x >> u(30))) * u(0xBF58476D1CE4E5B9)
+    x = (x ^ (x >> u(27))) * u(0x94D049BB133111EB)
+    return x ^ (x >> u(31))
+
+
+def _mix_py(x):
+    x &= MASK
+    x = (x + 0x9E3779B97F4A7C15) & MASK
+    x = ((x ^ (x >> 30)) * 0xBF58476D1CE4E5B9) & MASK
+    x = ((x ^ (x >> 27)) * 0x94D049BB133111EB) & MASK
+    return (x ^ (x >> 31)) & MASK
+
+
+PRIME = 0x100000001B3
+
+
+def build16(buf: np.ndarray):
+    """Cue table over the sixteen bytes before each position.
+
+    Eight bytes is an arbitrary choice, and at eight bytes a cue that prose
+    repeats answers for whichever fact came last. Sixteen bytes was the width
+    the key-width probe asked for (median 12, max 15 on repeated names), so this
+    is that remedy measured instead of assumed. The 128-bit cue is folded into a
+    uint64 by a splitmix finaliser: at 64 MB the expected number of colliding
+    pairs among 67 million keys is about 1.2e-4, far below the effect measured.
+    """
+    a = cue_ints(buf, 8)                       # a[i] = buf[i:i+8]
+    n = len(buf) - 16
+    hi = a[:n]
+    lo = a[8:8 + n]
+    keys = _mix_np(hi ^ (lo * np.uint64(PRIME)))
+    vals = buf[16:16 + n].copy()
+    order = np.argsort(keys, kind="stable")
+    return keys[order], vals[order], order.astype(np.int32)
+
+
+class Table8:
+    """Eight-byte cue, uint64 key, rightmost occurrence answers."""
+    w = 8
+    bytes_per_entry = 13
+    def __init__(self, buf):
+        self.sk, self.sv, self.sp = build(buf)
+    @property
+    def n(self):
+        return len(self.sk)
+    def cue(self, buf, pos):
+        return cue_at(buf, pos)
+    def bounds(self, cue):
+        return (int(np.searchsorted(self.sk, np.uint64(cue), side="left")),
+                int(np.searchsorted(self.sk, np.uint64(cue), side="right")))
+    def thread(self, cue, length):
+        return thread(self.sk, self.sv, self.sp, cue, length)
+
+
+class Table16:
+    """Sixteen-byte cue: the remedy the key-width probe asked for."""
+    w = 16
+    bytes_per_entry = 21
+    def __init__(self, buf):
+        self.sk, self.sv, self.sp = build16(buf)
+    @property
+    def n(self):
+        return len(self.sk)
+    def cue(self, buf, pos):
+        hi = int.from_bytes(buf[pos - 16:pos - 8].tobytes(), "big")
+        lo = int.from_bytes(buf[pos - 8:pos].tobytes(), "big")
+        return (hi, lo)
+    def _key(self, cue):
+        return _mix_py(cue[0] ^ ((cue[1] * PRIME) & MASK))
+    def bounds(self, cue):
+        k = np.uint64(self._key(cue))
+        return (int(np.searchsorted(self.sk, k, side="left")),
+                int(np.searchsorted(self.sk, k, side="right")))
+    def thread(self, cue, length):
+        hi, lo = cue
+        got = []
+        src = None
+        for _ in range(length):
+            k = np.uint64(self._key((hi, lo)))
+            i = int(np.searchsorted(self.sk, k, side="right")) - 1
+            if i < 0 or int(self.sk[i]) != int(k):
+                break
+            byte = int(self.sv[i])
+            if src is None:
+                src = int(self.sp[i])
+            got.append(byte)
+            hi = ((hi << 8) | (lo >> 56)) & MASK
+            lo = ((lo << 8) | byte) & MASK
+        return bytes(got), src
+
+
+TABLES = {8: Table8, 16: Table16}
+
+
 ALPHA = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
@@ -193,6 +292,9 @@ def main():
                     help="haystack size in MB")
     ap.add_argument("--needles", type=int, default=96)
     ap.add_argument("--offset", type=int, default=0)
+    ap.add_argument("--key_bytes", type=int, default=8, choices=(8, 16),
+                    help="cue width. Sixteen is the width the key-width "
+                         "probe asked for on repeated names.")
     ap.add_argument("--out", default="/tmp/needle.json")
     a = ap.parse_args()
 
@@ -223,7 +325,7 @@ def main():
             hayb = np.frombuffer(haybytes, dtype=np.uint8)
 
             t0 = time.perf_counter()
-            sk, sv, sp = build(hayb)
+            tbl = TABLES[a.key_bytes](hayb)
             build_s = time.perf_counter() - t0
 
             per_band = {b: [0, 0] for b in BANDS}
@@ -233,22 +335,21 @@ def main():
             depths = []
             lookup_s = 0.0
             for f in facts:
-                cue = cue_at(hayb, f["cue_at"])
+                cue = tbl.cue(hayb, f["cue_at"])
                 # Only the lookups are timed. The key-width probe below scans
                 # the whole haystack, and timing it as part of the lookup would
                 # report milliseconds where the table spends microseconds.
                 t0 = time.perf_counter()
-                got, src = thread(sk, sv, sp, cue, len(f["token"]))
+                got, src = tbl.thread(cue, len(f["token"]))
                 lookup_s += time.perf_counter() - t0
                 # Every occurrence of the cue is already in the table; the only
                 # thing that discards them is reading the rightmost one. This
                 # counts how often the fact's own occurrence is still present,
                 # which is the ceiling for any read rule that can tell
                 # occurrences apart.
-                lo = int(np.searchsorted(sk, np.uint64(cue), side="left"))
-                hi = int(np.searchsorted(sk, np.uint64(cue), side="right"))
+                lo, hi = tbl.bounds(cue)
                 occs.append(hi - lo)
-                reachable += bool(np.any(sp[lo:hi] == f["token_at"] - W))
+                reachable += bool(np.any(tbl.sp[lo:hi] == f["token_at"] - tbl.w))
                 need.append(min_unique_context(haybytes, f["cue_at"]))
                 depth = size - f["token_at"]
                 depths.append(depth)
@@ -260,7 +361,7 @@ def main():
                 first_ok += got[:1] == f["token"][:1]
                 if got == f["token"]:
                     ok += 1
-                    right_place += src == f["token_at"] - W
+                    right_place += src == f["token_at"] - tbl.w
                     per_band[band][0] += 1
             n = len(facts)
             row = {
@@ -276,14 +377,15 @@ def main():
                 "depth_kb_median": round(float(np.median(depths)) / 1024, 1),
                 "by_depth": {"%d-%d" % b: (round(h / t, 3) if t else None,
                                            t) for b, (h, t) in per_band.items()},
-                "index_entries": int(len(sk)),
-                "index_mb": round(len(sk) * 13 / 2**20, 1),
+                "index_entries": int(tbl.n),
+                "index_mb": round(tbl.n * tbl.bytes_per_entry / 2**20, 1),
+                "key_bytes": tbl.w,
                 "build_s": round(build_s, 2),
-                "us_per_lookup": round(1e6 * lookup_s / max(1, n * W), 2),
+                "us_per_lookup": round(1e6 * lookup_s / max(1, n * tbl.w), 2),
             }
             rows.append(row)
             print(json.dumps(row), flush=True)
-            del sk, sv, sp, hay
+            del tbl, hay
 
     Path(a.out).write_text(json.dumps(rows, indent=1))
     print("wrote", a.out)

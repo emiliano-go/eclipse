@@ -54,6 +54,11 @@ def main():
     ap.add_argument("--d", type=int, default=192)
     ap.add_argument("--layers", type=int, default=8)
     ap.add_argument("--tile", type=int, default=1024)
+    ap.add_argument("--seq", type=int, default=1024,
+                    help="bytes per training sample. A sample only exercises "
+                         "the cross-tile organs (bank, slow read vector, zp "
+                         "mixture) when it spans more than one tile; with "
+                         "seq == tile their state is written and never read.")
     ap.add_argument("--batch", type=int, default=8)
     ap.add_argument("--accum", type=int, default=4)
     ap.add_argument("--lr", type=float, default=3e-4)
@@ -104,7 +109,7 @@ def main():
         # position and store symbols only.
         fmt = json.loads((Path(path) / "manifest.json").read_text()).get("format", "")
         cls = PlainDataset if fmt == "plain-symbols-v1" else TargetDataset
-        return cls(path, seq_len=1024)
+        return cls(path, seq_len=a.seq)
 
     tr = open_ds(a.train_dir)
     va = open_ds(a.val_dir)
@@ -154,7 +159,7 @@ def main():
     emit({"stage": "init", "d": a.d, "heads": heads, "layers": a.layers,
           "params": nparam, "tile": a.tile, "batch": a.batch, "accum": a.accum,
           "arm": a.arm, "overrides": ARM_OVERRIDES[a.arm],
-          "effective_bytes_per_step": a.batch * 1024 * a.accum,
+          "effective_bytes_per_step": a.batch * a.seq * a.accum,
           "lr": a.lr, "steps_budget": a.steps, "minutes_budget": a.minutes,
           "gate_values": gate_values, "eval_n": a.eval_n})
 
@@ -190,13 +195,13 @@ def main():
         for _ in range(a.accum):
             docs = rng.integers(0, len(tr), a.batch)
             items = [tr[int(i)] for i in docs]
-            ids = torch.stack([torch.as_tensor(it[0])[:1024] for it in items])
+            ids = torch.stack([torch.as_tensor(it[0])[:a.seq] for it in items])
             soft = None
             if a.distill > 0.0:
                 # targets[t] is the teacher's distribution for the byte at t+1,
                 # which is exactly what the logit at position t is asked for.
                 soft = torch.from_numpy(
-                    np.stack([np.asarray(it[1], dtype=np.float32)[:1024] for it in items])
+                    np.stack([np.asarray(it[1], dtype=np.float32)[:a.seq] for it in items])
                 ).to(dev)
             ids = plant_random_repeats(ids, rng, a.repeat_frac).to(dev)
             ids_cpu = ids.cpu()
@@ -225,8 +230,8 @@ def main():
         if st % 50 == 0:
             el = time.time() - t0
             rec = {"stage": "train", "step": st, "ce": round(ce_acc / a.accum, 4),
-                   "elapsed_s": round(el), "kb_per_s": round(st * a.batch * 1024 * a.accum / el / 1000, 1),
-                   "mb_seen": round(st * a.batch * 1024 * a.accum / 1e6, 1)}
+                   "elapsed_s": round(el), "kb_per_s": round(st * a.batch * a.seq * a.accum / el / 1000, 1),
+                   "mb_seen": round(st * a.batch * a.seq * a.accum / 1e6, 1)}
             if a.distill > 0.0:
                 rec["soft_ce"] = round(soft_acc / a.accum, 4)
             emit(rec)
@@ -241,8 +246,8 @@ def main():
     ce_v = eval_ce()
     emit({"stage": "final", "step": st, "val_ce": round(ce_v, 4),
           "best": round(best, 4), "elapsed_s": round(time.time() - t0),
-          "mb_seen": round(st * a.batch * 1024 * a.accum / 1e6, 1),
-          "bytes_per_param": round(st * a.batch * 1024 * a.accum / nparam)})
+          "mb_seen": round(st * a.batch * a.seq * a.accum / 1e6, 1),
+          "bytes_per_param": round(st * a.batch * a.seq * a.accum / nparam)})
     torch.save({**ckpt_meta(st), "val_ce": ce_v}, a.out)
 
 

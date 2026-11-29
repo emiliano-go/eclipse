@@ -47,10 +47,11 @@ def main() -> None:
     ap.add_argument("--ckpt", nargs="+", required=True)
     ap.add_argument("--data_dir", default="/data/ornith-byte/plain/val-ts")
     ap.add_argument("--n", type=int, default=128)
+    ap.add_argument("--seq", type=int, default=1024)
     a = ap.parse_args()
 
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    ds = open_ds(a.data_dir)
+    ds = open_ds(a.data_dir, a.seq)
     print("val %s windows %d positions %d" % (a.data_dir, len(ds), ds.n_positions))
     for ckpt in a.ckpt:
         ck = torch.load(ckpt, map_location=dev, weights_only=False)
