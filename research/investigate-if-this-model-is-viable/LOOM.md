@@ -1861,3 +1861,63 @@ The model writes a phrase it read 2.7 KB earlier, verbatim, mid-generation.
 Lesson: a gate that "never fires" can be a plumbing bug, not a modelling
 result. Always count hits before interpreting a null.
 
+
+## 54. Why 18 ms/byte, and how to remove 84% of it
+
+Profile of `loomloop.py` at context 1024 on the RTX 3070 (grid co-running, so
+absolute numbers run ~1.3x high; ratios are clean):
+
+| quantity | value |
+|---|---|
+| kernels launched per byte | **2,131** |
+| mean kernel duration | 1.9 us |
+| kernel time per byte | **4.03 ms** |
+| wall time per byte | 18-24 ms |
+| arithmetic (3.1M x 6 FLOPs / 15.5 TFLOPS) | **1.2 us** |
+
+The split: ~16-20 ms of the 18-24 ms is per-launch CPU cost (2,131 launches is
+5,739 aten ops: 230 muls, 157 elementwise, 92 adds, 75 copies, 72 cats, 40
+reductions, against only 83 matmuls and 16 attention kernels). The model's own
+arithmetic is 1.2 microseconds. **This is a launch-latency problem, not a model
+speed problem.** Even the 4.03 ms of kernel time is 85% glue (1.9 us kernels are
+latency, not work).
+
+### 54.1 The throughput lever: one step() drives B streams
+
+`loomloop_batch.py` vectorizes the loop over B independent streams. Isolation
+by stream-tagged keys (`key XOR stream*PHI`) in one table: no cross-talk, no
+per-stream launches (a per-stream index costs ~320 extra launches and made B=16
+*slower* than B=1 -- measured 67.6 vs 23.3 ms).
+
+| B | step latency | ms per byte (all streams) | bytes/s |
+|---|---|---|---|
+| 1 | 23.95 ms | 23.95 | 41.8 |
+| 8 | 26.96 ms | 3.37 | 296.8 |
+| 32 | 34.38 ms | **1.07** | **930.8** |
+
+32x the work for 1.44x the latency: 22x throughput. Cost per byte and *per
+stream* is unchanged (the flat-cost property is per stream, not shared).
+
+Equivalence: batch row 0 vs `loomloop.py` on the same stream = 1.1e-5; eight
+identical streams stay bit-identical across rows (spread 0.0); base-only path
+8e-6. The first version failed at 0.53 and the cause was a real bug in the
+mixing: `base_lp + log1p(-g)` was applied to every row and only hit rows got the
+copy term, so non-hit rows kept a spurious correction. Found by testing
+identical rows (which all hit together, so they agreed) and then mixed rows.
+
+### 54.2 What remains, in order of payoff
+
+1. **Ring-buffer KV** (fixed 192-slot per layer + validity mask, keys are
+   permutation-invariant after RoPE so storage order does not matter): removes
+   the 72 cats per byte and makes every shape static.
+2. **CUDA graph per intra-tile phase** (shapes repeat every 64 bytes, so 64
+   captured graphs cover all phases): replay replaces ~2,000 launches with one.
+   Expected 3-4x on single-stream latency, down toward the 4 ms kernel floor.
+3. **Fold the glue**: 230 muls and 157 elementwise kernels per byte are
+   unfused RoPE/norm/silu; fused RMSNorm and precomputed RoPE tables cut most
+   of them.
+
+Honest framing: 18 ms for a 3.1M model is *torch*, not LOOM. A C++ runtime
+(llama.cpp class) pays ~1 us per launch, which is why the same arithmetic is
+milliseconds there. The architecture-level claim survives untouched, because
+what the thesis needs is the *slope* with context, and the slope is ~0.
