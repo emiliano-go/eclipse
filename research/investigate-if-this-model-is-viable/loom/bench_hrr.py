@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 
@@ -19,18 +20,40 @@ import torch
 from hrr import CONTEXT, WINDOW, Store
 
 TEXT = "/data/ornith-byte/text/tinystories_v2_train.txt"
+CODE = "/home/eclipse/Documents/GitHub/accroresolv/.venv/lib/python3.12/site-packages"
 DISTANCES = (64, 128, 256, 512, 1024, 2048, 4096)
 COUNTS = (8, 16, 32, 64, 128, 256)
 
 
+def code_corpus(length: int) -> bytes:
+    """Real source from the installed packages, sorted so runs are repeatable."""
+    paths = []
+    for root, dirs, files in os.walk(CODE):
+        dirs.sort()
+        paths.extend(os.path.join(root, f) for f in sorted(files) if f.endswith(".py"))
+    out = bytearray()
+    for p in sorted(paths):
+        try:
+            with open(p, "rb") as fh:
+                out += fh.read()
+        except OSError:
+            continue
+        if len(out) >= length:
+            return bytes(out[:length])
+    raise SystemExit(f"code corpus reached only {len(out)} of {length} bytes")
+
+
 def build_doc(mode: str, length: int, context: int, seed: int = 0) -> bytes:
+    need = length + context + WINDOW
     if mode == "random":
         g = torch.Generator().manual_seed(seed)
-        return bytes(torch.randint(0, 256, (length,), generator=g).tolist())
+        return bytes(torch.randint(0, 256, (need,), generator=g).tolist())
+    if mode == "code":
+        return code_corpus(need)
     with open(TEXT, "rb") as fh:
-        doc = fh.read(length + context + WINDOW)
-    if len(doc) < length:
-        raise SystemExit(f"{TEXT} is shorter than {length} bytes")
+        doc = fh.read(need)
+    if len(doc) < need:
+        raise SystemExit(f"{TEXT} is shorter than {need} bytes")
     return doc
 
 
@@ -61,10 +84,20 @@ def measure(d: int, mode: str, decay_of, counts, context: int) -> dict:
         st = Store(d=d, decay=decay_of(n), context=context)
         for k, v in facts:
             st.write(k, v)
-        hits = sum(int(st.read(k) == v) for k, v in facts)
-        capacity[n] = {"exact": hits, "of": n,
-                       "rate": round(hits / n, 3),
-                       "distinct_keys": len({k for k, _ in facts})}
+        reads = [st.read(k) for k, _ in facts]
+        exact = sum(int(r == v) for r, (_, v) in zip(reads, facts))
+        right = sum(sum(a == b for a, b in zip(r, v)) for r, (_, v) in zip(reads, facts))
+        entry = {"exact": exact, "of": n, "rate": round(exact / n, 3),
+                 "byte_rate": round(right / (n * WINDOW), 3),
+                 "distinct_keys": len({k for k, _ in facts})}
+        if n == max(counts):
+            # distinct strings do not prove orthogonal vectors; measure the keys
+            K = torch.stack([st.key(k) for k, _ in facts])
+            g = K @ K.t()
+            off = g - torch.diag(torch.diagonal(g))
+            entry["gram_max"] = round(float(off.abs().max()), 3)
+            entry["gram_mean"] = round(float(off.abs().sum() / (n * (n - 1))), 4)
+        capacity[n] = entry
 
     return {"d": d, "mode": mode, "context": context,
             "state_MB": round(d * d * 4 / 2 ** 20, 2),
