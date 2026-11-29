@@ -21,6 +21,7 @@ per-arm compute printed.
 """
 import argparse
 import json
+import os
 import sys
 import time
 
@@ -156,6 +157,8 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--arms", default=",".join(ARMS))
     ap.add_argument("--out", default="/data/ornith-byte/attribution_results.json")
+    ap.add_argument("--skip_done", action="store_true",
+                    help="resume: skip (arm, seed) pairs already in the JSONL log")
     a = ap.parse_args()
 
     tr = TargetDataset("/data/ornith-byte/targets/train-full", seq_len=1024)
@@ -163,8 +166,28 @@ def main():
     print(json.dumps({"stage": "data", "train": len(tr), "val": len(va)}),
           flush=True)
     results = []
+    jsonl = a.out + ".jsonl"
+    done = {}
+    if a.skip_done and os.path.exists(jsonl):
+        for line in open(jsonl):
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            done[(r["arm"], r.get("seed", a.seed))] = r
     for arm in a.arms.split(","):
-        results.append(train_arm(arm, a, tr, va, None))
+        key = (arm, a.seed)
+        if key in done:
+            print(json.dumps({"stage": "skip_done", "arm": arm,
+                              "seed": a.seed}), flush=True)
+            results.append(done[key])
+            continue
+        rec = train_arm(arm, a, tr, va, None)
+        results.append(rec)
+        with open(jsonl, "a") as f:
+            f.write(json.dumps({**rec, "seed": a.seed}) + chr(10))
+            f.flush()
+            os.fsync(f.fileno())
     summary = {"stage": "done", "steps": a.steps, "results": results}
     print(json.dumps(summary), flush=True)
     with open(a.out, "w") as f:

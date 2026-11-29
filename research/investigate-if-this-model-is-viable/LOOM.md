@@ -1783,3 +1783,73 @@ before claiming novelty; cite 2608.28444 as the pro-window counterpoint.
 
 Citation corrections: RULER = 2404.06654 (not ...46); fast-weight
 programmers = 2102.11174.
+
+## 53. The real decode loop: flat cost, bit-exact, and it copies while writing
+
+### 53.1 loomloop.py — fixed-state decoding (the architecture's actual loop)
+
+Per-byte attention over sinks + a 128-position window + the current tile's
+bytes; tile-aligned organs (z/bank/slow at 64B boundaries); ByteIndex stores
+delayed by 8 positions so retrieves never see their own key. All state is
+bounded: wbufs 128, bank capped at 64 tile summaries, delta mems d x d,
+hash index O(1).
+
+Correctness: loop logits vs the full forward on a 512-byte prefix differ by
+**1.6e-5** (float noise) — the incremental loop reproduces the batched model.
+
+Cost (measured, RTX 3070, one process):
+
+| context | ms/byte |
+|---|---|
+| 512 B | 12.45 |
+| 2048 B | 12.60 |
+| 8192 B | 16.77 |
+
+Growth ratio 1.35 for 16x context. Not perfectly flat: the residual growth is
+the copy gate doing more work the more the index hits (bounded O(1) per hit,
+not quadratic). Compare the naive recompute demo: 118 ms/byte, i.e. the real
+loop is ~7x faster and its cost does not scale with context.
+
+### 53.2 Write quality is a decoder question, and it is measurable
+
+self_nats = the model's own CE on what it just wrote (real held-out text
+scores 0.4996). Below that = degenerate repetition; far above = off-
+distribution word salad.
+
+| decoder | self_nats | distinct-4 | max byte run |
+|---|---|---|---|
+| greedy | 0.1532 | 0.554 | 2 |
+| top-k 16, T 0.9 | 0.340 | 0.567 | 3 |
+| top-k 16 + rep-penalty | 1.001 | 0.943 | 2 |
+| top-k 16 + no-repeat-4gram | 1.441 | 1.000 | 2 |
+
+Greedy is far BELOW real text: the model finds its own greedy output almost
+perfectly predictable, which is exactly what a repetition loop looks like
+numerically. Repetition penalties push it far above real text (word salad).
+The honest setting sits between: top-k ~16-64 at T ~0.9-1.0.
+
+### 53.3 Copying while writing (the demo that matters)
+
+Stream = 1024B doc (phrase at 311) + 4524B of other docs + the phrase's first
+24 bytes as a trigger. Distance 2749 bytes, far outside the 128-byte window.
+Generate greedily:
+
+| arm | exact prefix match |
+|---|---|
+| gate on | **12/12 bytes** |
+| gate off | 5/12 bytes (base predicts "chars", then diverges) |
+
+The model writes a phrase it read 2.7 KB earlier, verbatim, mid-generation.
+
+### 53.4 Two real bugs this found (both mine, both fixed)
+
+1. pack_key was called BEFORE appending the incoming byte, so it built a
+   7-byte key that can never fingerprint-match — the copy gate silently never
+   fired in the loop.
+2. Every caller fed the last prompt byte twice to obtain the next-token
+   distribution, duplicating a byte and corrupting all subsequent keys. Fixed
+   by capturing the logits returned by the last feed.
+
+Lesson: a gate that "never fires" can be a plumbing bug, not a modelling
+result. Always count hits before interpreting a null.
+

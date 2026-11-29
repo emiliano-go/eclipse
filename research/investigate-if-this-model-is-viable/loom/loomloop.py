@@ -39,7 +39,8 @@ class LoomLoop:
 
     def reset(self):
         m = self.m
-        self.wbufs = [(None, None)] * self.layers
+        self.wbufs = [(None, None)] * self.layers   # last 128 of COMPLETED tiles
+        self.curkv = [(None, None)] * self.layers   # current tile's k/v so far
         self.mems = m.slow.fresh_mems(1, dev, m.emb.weight.dtype) if m.slow else None
         self.read_vec = torch.zeros(1, self.d, device=dev)
         self.bank = None
@@ -64,17 +65,25 @@ class LoomLoop:
         return k - 2**64 if k >= 2**63 else k
 
     @torch.no_grad()
-    def step(self, byte_id):
+    def step(self, byte_id, copy_on=True):
         """Consume one byte at position t; return mixed log-probs (260,)
-        for the byte at t+1."""
+        for the byte at t+1. copy_on=False disables the copy gate AND its
+        stores — the pure base path for verification."""
         m = self.m
         t = self.t
-        if t >= 15:  # delayed store: key[t-8] (positions >= 7 only)
-            ks = self.pack_key(t - 8)
-            if ks is not None:
-                self.bidx.store(torch.tensor([ks], device=dev),
-                                torch.tensor([self.ids[t - 7]], device=dev))
-        key_t = self.pack_key(t)
+        # the current byte must be IN self.ids before any key is computed:
+        # pack_key(t) uses ids[t-7..t], and a 7-element slice builds a
+        # 7-byte key that can never fingerprint-match (the copy gate then
+        # silently never fires).
+        self.ids.append(byte_id)
+        key_t = None
+        if copy_on:
+            if t >= 15:  # delayed store: key[t-8] (positions >= 7 only)
+                ks = self.pack_key(t - 8)
+                if ks is not None:
+                    self.bidx.store(torch.tensor([ks], device=dev),
+                                    torch.tensor([self.ids[t - 7]], device=dev))
+            key_t = self.pack_key(t)
         nb, hit = (self.bidx.retrieve(torch.tensor([key_t], device=dev))
                    if key_t is not None else
                    (torch.zeros(1, dtype=torch.long, device=dev),
@@ -86,22 +95,25 @@ class LoomLoop:
         pos = torch.tensor([t], device=dev)
         zero = torch.tensor(0.0, device=dev)
         newkv = []
+        # v6 semantics: a byte sees wbuf(128, completed tiles) + the current
+        # tile's bytes so far + itself — up to 192 keys, matching the full
+        # forward's (wk_buf + current tile k) concatenation.
         for li, blk in enumerate(m.blocks):
-            x, k, v = blk(x, pos, self.wbufs[li][0], self.wbufs[li][1],
+            wk = self.wbufs[li][0]
+            wv = self.wbufs[li][1]
+            if self.curkv[li][0] is not None:
+                wk = torch.cat([wk, self.curkv[li][0]], dim=2) if wk is not None else self.curkv[li][0]
+                wv = torch.cat([wv, self.curkv[li][1]], dim=2) if wv is not None else self.curkv[li][1]
+            x, k, v = blk(x, pos, wk, wv,
                           bank=self.bank, pool=m.pool, layer=li,
                           g_bank=self.g.get("bank", zero),
                           g_moe=self.g.get("moe", zero))
             self.hs_sums[li] += x[0, 0].float()
-            newkv.append((k, v))
-        for li, (k, v) in enumerate(newkv):
-            wk, wv = self.wbufs[li]
-            wk = k if wk is None else torch.cat([wk, k], dim=2)
-            wv = v if wv is None else torch.cat([wv, v], dim=2)
-            if wk.shape[2] > 128:
-                wk, wv = wk[:, :, -128:], wv[:, :, -128:]
-            self.wbufs[li] = (wk, wv)
+            ck, cv = self.curkv[li]
+            ck = k if ck is None else torch.cat([ck, k], dim=2)
+            cv = v if cv is None else torch.cat([cv, v], dim=2)
+            self.curkv[li] = (ck, cv)
 
-        self.ids.append(byte_id)
         self.t += 1
         self.tile_n += 1
         if self.tile_n == m.tile:
@@ -109,7 +121,7 @@ class LoomLoop:
 
         logits = F.linear(m.norm(x), m.emb.weight)[0, 0]
         base_lp = F.log_softmax(logits.float(), -1)
-        if float(hit[0, 0]) > 0:
+        if copy_on and float(hit[0, 0]) > 0:
             nb_emb = m.emb(nb)[0]
             g = m.copy_gate(base_lp[None], nb_emb[None], hit)[0, 0]
             lp = base_lp + torch.log1p(-g)
@@ -134,6 +146,16 @@ class LoomLoop:
             [self.bank, z[:, None, :]], dim=1)
         if self.bank.shape[1] > self.bank_cap:
             self.bank = self.bank[:, -self.bank_cap:]
+        for li in range(self.layers):
+            ck, cv = self.curkv[li]
+            if ck is not None:
+                wk, wv = self.wbufs[li]
+                wk = ck if wk is None else torch.cat([wk, ck], dim=2)
+                wv = cv if wv is None else torch.cat([wv, cv], dim=2)
+                if wk.shape[2] > 128:
+                    wk, wv = wk[:, :, -128:], wv[:, :, -128:]
+                self.wbufs[li] = (wk, wv)
+            self.curkv[li] = (None, None)
         if m.slow is not None:
             self.read_vec = m.slow.step(z, self.mems, self.tile_idx)
         self.tile_idx += 1
@@ -161,7 +183,7 @@ def main():
     loop2 = LoomLoop(model)
     lp_base = None
     for b in ids.tolist():
-        lp_base = loop2.step(b)  # bidx mostly empty of THIS stream: no hits
+        lp_base = loop2.step(b, copy_on=False)  # pure base path
     with torch.no_grad():
         lg, _ = model(ids[None].to(dev), ids_cpu=ids[None])
         ref = F.log_softmax(lg[0, -1].float(), -1)
@@ -173,10 +195,10 @@ def main():
     # ---- 2. writing test with the live loop ----
     loop3 = LoomLoop(model)
     prompt = torch.as_tensor(va[1][0])[:128].tolist()
+    lp = None
     for b in prompt:
-        loop3.step(b)
+        lp = loop3.step(b)
     gen = []
-    lp = loop3.step(loop3.ids[-1])
     for _ in range(a.gen_len):
         if a.topk > 0:
             top = torch.topk(lp, a.topk)
