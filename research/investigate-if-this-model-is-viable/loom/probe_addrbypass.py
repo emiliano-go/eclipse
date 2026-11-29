@@ -155,7 +155,8 @@ def main() -> None:
         vf = {"rows_per_tile": int(s.shape[0]),
               "max_row_divergence": round(float((s - s[0]).abs().max()), 9),
               "note": "one mean per tile-sized stretch, broadcast to its keys"}
-    print(json.dumps({"stage": "fill", "stored_calls": len(spans),
+    print(json.dumps({"stage": "fill", "index_in_model": bool(spans),
+                      "stored_calls": len(spans),
                       "captured": sum(1 for p in planted
                                       if summary_at(p["at"]) is not None),
                       "value_format": vf}), flush=True)

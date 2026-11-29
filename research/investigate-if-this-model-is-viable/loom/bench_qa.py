@@ -256,11 +256,19 @@ def main() -> None:
     bits = 18
     pi = PersistentIndex(table_bits=bits,
                          d=int(model.emb.weight.shape[1]), device=dev)
-    organ_mb = round((pi.size * 128 * 4 + pi.size * (8 + 8 + 4 + 4)) / 2**20, 1)
+    organ_mb = round((pi.size * pi.d * 4 + pi.size * (8 + 8 + 4 + 4)) / 2**20, 1)
     t0 = time.perf_counter()
     step = a.organ_chunk
+    # A lean checkpoint carries use_index=False, so the index is not in the model
+    # at all: passing one changes nothing and the arm would report 0.0 without
+    # measuring anything. Say so instead of printing a zero that looks measured.
+    idx_on = bool(getattr(model, "use_index", True))
+    if not idx_on:
+        print(json.dumps({"stage": "organ_skipped", "note": "checkpoint trained "
+                          "with the index disabled; zero would be vacuous"}),
+              flush=True)
     with torch.no_grad():
-        for lo in range(0, len(doc) - step + 1, step):
+        for lo in (range(0, len(doc) - step + 1, step) if idx_on else range(0)):
             ids = torch.as_tensor(np.frombuffer(doc[lo:lo + step],
                                                 dtype=np.uint8)[None].astype(np.int64)).to(dev)
             model(ids, ids_cpu=ids.cpu(), persistent_index=pi)
@@ -271,12 +279,16 @@ def main() -> None:
                       "table_bits": bits, "mb": organ_mb}), flush=True)
 
     pi.read_only = True
-    got = run_arm(lambda r: organ_step(model, r, pi), rows, a.digits,
-                  lambda k, lg: (None, None))
-    r = {"stage": "arm", "arm": "organ", **score(got["answers"], planted),
-         "table_bits": bits, "mb": organ_mb}
+    if idx_on:
+        got = run_arm(lambda r: organ_step(model, r, pi), rows, a.digits,
+                      lambda k, lg: (None, None))
+        r = {"stage": "arm", "arm": "organ", **score(got["answers"], planted),
+             "table_bits": bits, "mb": organ_mb}
+        all_answers["organ"] = got["answers"]
+    else:
+        r = {"stage": "arm", "arm": "organ_disabled",
+             "note": "index absent from this checkpoint; not measured"}
     results["organ"] = r
-    all_answers["organ"] = got["answers"]
     print(json.dumps(r), flush=True)
 
     summary = {"stage": "qa", "doc_bytes": len(doc), "facts": len(planted),
