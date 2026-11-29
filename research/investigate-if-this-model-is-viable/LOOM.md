@@ -1975,3 +1975,28 @@ Note the size of the effect: -0.029 nats is larger than the delta path's entire
 is injected at every position, so it acts as a global conditioning signal, and
 that signal had been tuned against the wrong target.
 
+
+## 56. The consolidation gain is real but a third the size I first reported
+
+The lr, step count and tile count in 55.3 were chosen while watching 16 val
+docs, so reporting those same docs is selection on the evaluation set. Re-run
+against a canary range (docs 100-131) that the tuning never touched:
+
+| set | held-out CE before -> after | mean paired delta | worst doc | lower1 |
+|---|---|---|---|---|
+| dev (16 docs, used for tuning) | 0.66407 -> 0.63517 | -0.0289 | +0.0116 | -0.0346 |
+| canary (32 docs, never touched) | 1.12452 -> 1.11398 | **-0.0105** | **+0.0338** | -0.0135 |
+
+Three honest readings:
+
+1. The direction survives out of sample: -0.0105 nats with a one-sigma lower
+   bound at -0.0135, so it is not noise.
+2. The magnitude was inflated ~2.7x by tuning on the reported set. The number to
+   quote is -0.011, not -0.029.
+3. The tail risk is real and does not shrink: one canary doc regresses +0.034,
+   which fails any worst-doc guard. Consolidation helps the average and damages
+   a minority, so it cannot be applied blindly every block.
+
+The canary slice is also simply harder (CE 1.12 vs 0.66), so it is a stricter
+test than dev and the -0.011 is the conservative estimate.
+
