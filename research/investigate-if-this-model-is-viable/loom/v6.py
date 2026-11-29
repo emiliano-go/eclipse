@@ -144,21 +144,39 @@ class Loom6(Loom5):
         return keys
 
     def forward(self, ids, ids_cpu=None, ent=None, persistent_index=None,
-                sink=None):
+                sink=None, state=None, state_out=None, keys=None):
         """sink=(t0, t1, logits_tile) scores a tile and releases it, for
-        prefill long enough that retaining every logit would not fit."""
+        prefill long enough that retaining every logit would not fit.
+
+        state= continues an earlier call and state_out= captures what the next
+        call needs, so a long prefill can be scanned in windows instead of
+        held as one tensor. A window is NOT a stream head: its first positions
+        have real 8-grams reaching back into the previous window, so the caller
+        passes keys= (built from the bytes before the window) and pack_keys is
+        not used -- otherwise the boundary would be scored with -1 sentinels.
+        """
         B, T = ids.shape
         dev = ids.device
-        read_vec = torch.zeros(B, self.d, device=dev)
-        mems = self.slow.fresh_mems(B, dev, self.emb.weight.dtype) if self.slow else None
-        keys = self.pack_keys(ids) if (self.use_index and persistent_index is not None) else None
+        st = state or {}
+        t_off = int(st.get("t", 0))
+        if t_off % self.tile:
+            raise ValueError(f"state is not tile-aligned: t={t_off} tile={self.tile}")
+        read_vec = st.get("read_vec")
+        if read_vec is None:
+            read_vec = torch.zeros(B, self.d, device=dev)
+        mems = st.get("mems")
+        if mems is None and self.slow is not None:
+            mems = self.slow.fresh_mems(B, dev, self.emb.weight.dtype)
+        if keys is None and self.use_index and persistent_index is not None:
+            keys = self.pack_keys(ids)
 
         g = ({n: self.gates.value(n) for n in self.gates.names}
              if hasattr(self, "gates") else {})
         zero = torch.tensor(0.0, device=dev)
-        bank = None
+        bank = st.get("bank")
         bank_reads = []
-        wbufs = [(None, None)] * len(self.blocks)
+        wbufs = st.get("wbufs") or [(None, None)] * len(self.blocks)
+        tile_base = t_off // self.tile
         outs = []
         tiles = [(a, min(a + self.tile, T)) for a in range(0, T, self.tile)]
         for ti, (t0, t1) in enumerate(tiles):
@@ -170,7 +188,7 @@ class Loom6(Loom5):
                 raw, seen = persistent_index.retrieve(h)
                 raw = raw.view(B, t1 - t0, self.d)
                 seen = seen.view(B, t1 - t0, 1)
-                if t0 == 0 and t1 >= 7:
+                if t_off + t0 == 0 and t1 >= 7:
                     # stream-head positions 0..6 have partial (zero-padded)
                     # keys whose most-significant byte IS the current byte —
                     # they alias any stored 8-gram ending in it (audit F5).
@@ -179,7 +197,7 @@ class Loom6(Loom5):
                 g_idx = g.get("index", torch.tensor(1.0, device=dev))
                 idx_add = g_idx * torch.tanh(self.idx_proj(raw)) * gate * seen
                 x = x + idx_add
-            pos = torch.arange(t0, t1, device=dev)
+            pos = torch.arange(t0, t1, device=dev) + t_off
             # n_passes > 1 is inference-time "thinking": the same block stack is
             # applied again to the same hidden state with the same window KV, so
             # each byte costs more serial compute and no parameter is added.
@@ -221,7 +239,7 @@ class Loom6(Loom5):
                     [bank, z[:, None, :]], dim=1)
                 bank_reads.append(z)
             if self.slow is not None:
-                read_vec = self.slow.step(z, mems, ti)
+                read_vec = self.slow.step(z, mems, tile_base + ti)
             if self.use_index and persistent_index is not None and z is not None and t1 - t0 >= 8:
                 # The index keys on the following 8-gram and stores one summary
                 # per reference tile, so a block wider than TILE has to build
@@ -249,6 +267,20 @@ class Loom6(Loom5):
                     zs = z.detach().unsqueeze(1).expand(B, nsel, self.d).reshape(-1, self.d)
                 wk = keys[:, t0:t1][:, keep]
                 persistent_index.store(wk.reshape(-1), zs)
+
+        if state_out is not None:
+            # Everything the next window needs, detached: the KV window that
+            # carries attention across the join, the bank, the slow-path
+            # memory matrices and read vector, and the absolute position.
+            state_out.update({
+                "wbufs": [(None if k is None else k.detach(),
+                           None if v is None else v.detach()) for k, v in wbufs],
+                "bank": None if bank is None else bank.detach(),
+                "read_vec": read_vec.detach(),
+                "mems": None if mems is None else [m.detach() for m in mems],
+                "tile_idx": tile_base + len(tiles),
+                "t": t_off + T,
+            })
 
         if sink is not None:
             # Long prefill scores each tile and drops it, so a multi-mebibyte

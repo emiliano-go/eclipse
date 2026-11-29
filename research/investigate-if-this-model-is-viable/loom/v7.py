@@ -44,22 +44,32 @@ class Loom7(Loom6):
         return missing, unexpected
 
     def forward(self, ids, ids_cpu=None, ent=None, persistent_index=None,
-                sink=None):
+                sink=None, state=None, state_out=None, keys=None):
         """Loom6 contract unchanged: plain base logits (no copy mixing)."""
         return super().forward(ids, ids_cpu=ids_cpu, ent=ent,
-                                persistent_index=persistent_index, sink=sink)
+                                persistent_index=persistent_index, sink=sink,
+                                state=state, state_out=state_out, keys=keys)
 
     def forward_mixed(self, ids, ids_cpu=None, ent=None,
-                      persistent_index=None, byte_index=None, sub=8):
+                      persistent_index=None, byte_index=None, sub=8,
+                      state=None, state_out=None, keys=None):
         """Full mixed log-probs (B, T, vocab): base logits + CopyGate
         output mixing against the streaming ByteIndex. Pass
-        byte_index=None to get the unmixed base (gate never opens)."""
+        byte_index=None to get the unmixed base (gate never opens).
+
+        state=/state_out=/keys= are what make this resumable: pass the
+        same state dict back in and a windowed scan reproduces the single
+        pass over the whole stream, with the ByteIndex carried in
+        byte_index (which this function mutates as it scans).
+        """
         logits, _bank = super().forward(ids, ids_cpu=ids_cpu, ent=ent,
-                                         persistent_index=persistent_index)
+                                         persistent_index=persistent_index,
+                                         state=state, state_out=state_out,
+                                         keys=keys)
         if byte_index is None:
             return F.log_softmax(logits.float(), dim=-1), None
         B, T = ids.shape
-        hits, nbs = stream_hits(self, ids, byte_index, sub=sub)
+        hits, nbs = stream_hits(self, ids, byte_index, sub=sub, keys=keys)
         base_lp = F.log_softmax(logits.float(), dim=-1)
         g = torch.zeros(B * T, 1, device=ids.device)
         hit_flat = hits.reshape(-1)

@@ -72,7 +72,7 @@ class ByteIndex:
         return self.nb[idx], hit.float().unsqueeze(-1)
 
 
-def stream_hits(model, ids, bidx, tile=None, sub=8):
+def stream_hits(model, ids, bidx, tile=None, sub=8, keys=None):
     """Causal per-position (hit, stored_next_byte) for one forward.
 
     STREAMING timing: each tile is processed in `sub`-byte sub-chunks.
@@ -85,10 +85,15 @@ def stream_hits(model, ids, bidx, tile=None, sub=8):
     Sentinel discipline (v6.pack_keys): keys at positions 0..6 are -1;
     stores only receive positions >= 7, and a -1 key can never
     fingerprint-match a stored key, so head positions never hit.
+
+    keys= overrides pack_keys(ids). A scanned window is not a stream head:
+    its opening positions have real 8-grams that reach into the previous
+    window, and pack_keys would blank them.
     """
     tile = tile or model.tile
     B, T = ids.shape
-    keys = model.pack_keys(ids)
+    if keys is None:
+        keys = model.pack_keys(ids)
     hits = torch.zeros(B, T, device=ids.device)
     nbs = torch.zeros(B, T, dtype=torch.long, device=ids.device)
     for t0 in range(0, T, tile):
