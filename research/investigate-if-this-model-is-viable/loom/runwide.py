@@ -64,10 +64,9 @@ def main():
     ap.add_argument("--pc_weight", type=float, default=0.1)
     ap.add_argument("--open_gates", type=int, default=1,
                     help="open OrganGates at construction. Loom5 registers each "
-                         "organ gate at alpha=0, so tanh(alpha)=0 and the organ "
-                         "contributes nothing until something calls open_(); "
-                         "without this the organ compute is paid and its output "
-                         "is not.")
+                         "organ gate at 0, so the organ contributes nothing "
+                         "until something calls open_(); without this the organ "
+                         "compute is paid and its output is not.")
     ap.add_argument("--eval_n", type=int, default=8,
                     help="val windows per eval. Eight of 544 windows is 1.5%% of "
                          "the val set and scored about 0.5 nats better than 64.")

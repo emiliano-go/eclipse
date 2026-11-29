@@ -173,6 +173,7 @@ class Loom6(Loom5):
         g = ({n: self.gates.value(n) for n in self.gates.names}
              if hasattr(self, "gates") else {})
         zero = torch.tensor(0.0, device=dev)
+        one = torch.tensor(1.0, device=dev)
         bank = st.get("bank")
         bank_reads = []
         wbufs = st.get("wbufs") or [(None, None)] * len(self.blocks)
@@ -182,7 +183,9 @@ class Loom6(Loom5):
         for ti, (t0, t1) in enumerate(tiles):
             x = self.emb(ids[:, t0:t1])
             if self.slow is not None:
-                x = x + read_vec[:, None, :]
+                # gated: an organ the model can switch off has to appear in the
+                # graph, otherwise its gate is decoration (see probe_gategrad)
+                x = x + g.get("slow", one) * read_vec[:, None, :]
             if self.use_index and persistent_index is not None:
                 h = keys[:, t0:t1].reshape(-1)
                 raw, seen = persistent_index.retrieve(h)
@@ -227,8 +230,15 @@ class Loom6(Loom5):
                       or self.zp_w is not None or self.use_index)
             if need_z:
                 if self.zp_w is not None:
+                    # z = (1-g) * last layer + g * the learned cross-layer
+                    # mixture, so gate 1 reproduces the ungated path exactly
+                    # and gate 0 reduces the read to the final layer alone.
                     w = torch.softmax(self.zp_w, dim=0)
-                    z = sum(w[l] * hs[l].mean(dim=1) for l in range(len(self.blocks)))
+                    z_mix = sum(w[l] * hs[l].mean(dim=1)
+                                for l in range(len(self.blocks)))
+                    z_last = (hs[-1].mean(dim=1) if hs else x.mean(dim=1))
+                    g_zp = g.get("zp", one)
+                    z = (1.0 - g_zp) * z_last + g_zp * z_mix
                 else:
                     z = x.mean(dim=1)
                 z = torch.tanh(z)

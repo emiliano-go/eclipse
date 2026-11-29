@@ -64,7 +64,6 @@ reaching each organ, and zero organ gradient at gate 0).
 """
 from __future__ import annotations
 
-import math
 import os
 import sys
 
@@ -91,20 +90,28 @@ ORGAN_WHERE = {
     "zp": "cross-layer z_p mixture: z = (1-g) * z_final + g * z_mix",
 }
 
-# tanh can never emit exactly 1.0, so a gate value of 1.0 is stored as
-# atanh(1 - 1e-3) and reads back as 0.999 (difference is below fp32 noise on
-# the residual stream).
-GATE_MAX = 1.0 - 1e-3
+# Ceiling for values written by ``set_value`` (the Phase-2 ramp, the ablations
+# and the self-test).  The gate parameter itself is unbounded, so the optimiser
+# can also push an organ past 1.0 if that is what lowers the loss.
+GATE_MAX = 1.0
 
 _ORGAN_PREFIXES = ("gates.", "slow.", "pool.", "idx_proj.", "idx_gate.", "zp_w")
 
 
 class OrganGates(nn.Module):
-    """One learnable scalar per organ; the effective gate is ``tanh(alpha)``.
+    """One learnable scalar per organ; the gate *is* the scalar.
 
     ``alpha = 0`` -> gate 0 -> the organ is exactly absent.  ``set_value`` is
     used by the Phase-2 ramp and by the leave-one-out ablation; it writes with
     ``no_grad`` so a scheduled ramp wins over whatever the optimizer would do.
+
+    The gate used to be ``tanh(alpha)``, which put a gate near 1 on the flat
+    part of the curve: ``open_`` wrote ``atanh(0.999) = 3.8002``, where
+    ``tanh' = 0.002``, so the 500-fold attenuated gradient left every organ
+    stuck at its initial value.  A bounded squashing function cannot both
+    reach 1 and stay mobile, so the parameter is used directly.  Organ outputs
+    are added to a residual stream, and a signed scale there is meaningful
+    (the organ can be subtracted), so nothing is lost by dropping the bound.
     """
 
     def __init__(self, names, alpha_open: float = 1.0):
@@ -116,10 +123,10 @@ class OrganGates(nn.Module):
 
     # -- reads -------------------------------------------------------------
     def value(self, name: str) -> torch.Tensor:
-        return torch.tanh(self.get_parameter(name))
+        return self.get_parameter(name)
 
     def scalar(self, name: str) -> float:
-        return float(torch.tanh(self.get_parameter(name).detach()))
+        return float(self.get_parameter(name).detach())
 
     def values(self) -> dict:
         return {n: round(self.scalar(n), 6) for n in self.names}
@@ -133,7 +140,7 @@ class OrganGates(nn.Module):
     def set_value(self, name: str, value: float) -> None:
         v = float(min(max(value, 0.0), GATE_MAX))
         with torch.no_grad():
-            self.get_parameter(name).fill_(math.atanh(v) if v > 0.0 else 0.0)
+            self.get_parameter(name).fill_(v)
 
     def open_(self, name: str, value: float | None = None) -> None:
         self.set_value(name, self.alpha_open if value is None else value)
