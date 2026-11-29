@@ -84,6 +84,20 @@ def vote(cands):
     return {k: v / n for k, v in counts.items()}, top, counts[top] / n
 
 
+def cons(use):
+    """Do the occurrences agree with each other about the next byte?
+
+    Consistency was the strongest reliability separator measured on this data
+    (0.876 agreement against 0.784) and it costs one bit, but no gate here has
+    ever been able to see it: a single hit has nothing to be consistent with.
+    "single" marks positions holding one occurrence, where the feature is
+    undefined rather than negative, so the fit can weight it separately.
+    """
+    if len(use) < 2:
+        return "single"
+    return "agree" if len({c["next"] for c in use}) == 1 else "split"
+
+
 def ce_of(r, g, use):
     """Cross-entropy of one position under a mixture with weight g."""
     lp_t = r["lp_t"]
@@ -206,6 +220,28 @@ def main():
                                key=lambda r: bucket(r["use"][0]["back"]))
     arms["D_with_hops"] = {"gates": gD, "ce_base": base, "ce_mix": mix,
                            "gain": gain, "contribution": round(gain * contrib, 5)}
+
+    # E: length bucket plus whether the occurrences agree with each other
+    for r in recs:
+        r["use"] = [c for c in r["cands"] if c["hop"] == 0] or [r["cands"][0]]
+    keyE = lambda r: (bucket(r["use"][0]["back"]), cons(r["use"]))
+    gE = fit_g(recs[:half], key=keyE)
+    base, mix, gain = evaluate(recs[half:], gE, key=keyE)
+    arms["E_length_and_consistency"] = {
+        "gates": {f"{b}/{c}": v for (b, c), v in gE.items()},
+        "ce_base": base, "ce_mix": mix, "gain": gain,
+        "contribution": round(gain * contrib, 5)}
+
+    sep = {}
+    for r in recs:
+        u = [c for c in r["cands"] if c["hop"] == 0] or [r["cands"][0]]
+        sep.setdefault((bucket(u[0]["back"]), cons(u)), []).append(
+            (1.0 if u[0]["next"] == r["target"] else 0.0, len(u)))
+    print(json.dumps({"stage": "consistency", "rows": {
+        f"{b}/{c}": {"n": len(v),
+                     "agreement": round(sum(x[0] for x in v) / len(v), 3),
+                     "mean_slots": round(sum(x[1] for x in v) / len(v), 2)}
+        for (b, c), v in sorted(sep.items())}}), flush=True)
 
     best = max(arms.items(), key=lambda kv: kv[1]["gain"])
     print(json.dumps({"stage": "arms", "arms": arms,
