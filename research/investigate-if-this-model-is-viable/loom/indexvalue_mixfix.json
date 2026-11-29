@@ -1,0 +1,59 @@
+{
+  "buckets": {
+    "novel": 28950,
+    "in_window": 16497,
+    "near": 14577,
+    "far": 5512
+  },
+  "on": {
+    "novel": {
+      "n": 28950,
+      "ce": 1.2918
+    },
+    "in_window": {
+      "n": 16496,
+      "ce": 0.5346
+    },
+    "near": {
+      "n": 14577,
+      "ce": 0.585
+    },
+    "far": {
+      "n": 5512,
+      "ce": 0.6881
+    }
+  },
+  "off": {
+    "novel": {
+      "n": 28950,
+      "ce": 1.292
+    },
+    "in_window": {
+      "n": 16496,
+      "ce": 1.0085
+    },
+    "near": {
+      "n": 14577,
+      "ce": 1.0657
+    },
+    "far": {
+      "n": 5512,
+      "ce": 1.1297
+    }
+  },
+  "result": {
+    "stage": "index_value",
+    "slots_log2": 16,
+    "ce_gain_by_bucket": {
+      "far": 0.4416,
+      "in_window": 0.4739,
+      "near": 0.4807,
+      "novel": 0.0002
+    },
+    "overall_ce_gain": 0.26344,
+    "control_novel_gain": 0.0002,
+    "control_ok": false,
+    "ms_per_byte_cost": 0.558,
+    "reads": "in_window repeats are the model's own job, only far is the index's; control_novel_gain must be 0 because the arms are identical wherever no hit exists"
+  }
+}

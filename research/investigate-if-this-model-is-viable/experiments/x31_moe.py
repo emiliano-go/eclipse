@@ -24,7 +24,7 @@ from byte_agent.shards import TargetDataset  # noqa: E402
 from x24_headlocal import windowed  # noqa: E402
 
 D, LAYERS, FFN = 256, 12, 1024
-N_EXPERTS, TOP_K, EXPERT_HIDDEN = 16, 2, FFN // 2
+N_EXPERTS, TOP_K, EXPERT_HIDDEN = 4, 2, FFN // 2
 
 
 class Attn(nn.Module):
@@ -57,8 +57,14 @@ class MoE(nn.Module):
         self.aux = 0.0
 
     def forward(self, x):
+        global ROUTER_OPEN
         b, seq, _ = x.shape
         flat = x.reshape(-1, D)
+        if not ROUTER_OPEN:
+            self.aux = torch.zeros((), device=x.device)
+            h = flat @ self.w1[0]
+            hh = h.shape[-1] // 2
+            return ((F.silu(h[:, :hh]) * h[:, hh:]) @ self.w2[0]).reshape(b, seq, D)
         logits = self.gate(flat)
         probs = torch.softmax(logits, dim=-1)
         topv, topi = probs.topk(self.k, dim=-1)
@@ -76,7 +82,8 @@ class MoE(nn.Module):
             rows = sel.any(-1).nonzero(as_tuple=True)[0]
             w = (topv * sel).sum(-1)[rows].unsqueeze(-1)
             h = flat[rows] @ self.w1[e]
-            h = F.silu(h[:, :EXPERT_HIDDEN]) * h[:, EXPERT_HIDDEN:]
+            hh = h.shape[-1] // 2
+            h = F.silu(h[:, :hh]) * h[:, hh:]
             out.index_add_(0, rows, (h @ self.w2[e]) * w)
         return out.reshape(b, seq, D)
 
@@ -86,7 +93,7 @@ class Block(nn.Module):
         super().__init__()
         self.n1, self.n2 = RMSNorm(D), RMSNorm(D)
         self.attn = Attn()
-        self.mlp = MoE()
+        self.mlp = MoE(N_EXPERTS)
 
     def forward(self, x):
         return x + self.attn(self.n1(x)) + self.mlp(self.n2(x))
@@ -118,17 +125,22 @@ def batch(ds, idx, dev, seq):
 
 
 def main():
+    global N_EXPERTS
     ap = argparse.ArgumentParser()
     ap.add_argument("--steps", type=int, default=2500)
     ap.add_argument("--batch", type=int, default=8)
     ap.add_argument("--seq", type=int, default=1024)
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--aux", type=float, default=0.01)
+    ap.add_argument("--router_start", type=int, default=0)
+    ap.add_argument("--experts", type=int, default=N_EXPERTS)
     a = ap.parse_args()
+    global ROUTER_OPEN
     dev = "cuda"
     torch.manual_seed(0); rng = np.random.default_rng(0)
     tr = TargetDataset("/data/ornith-byte/targets/train-full", seq_len=a.seq)
     va = TargetDataset("/data/ornith-byte/targets/val-full", seq_len=a.seq)
+    N_EXPERTS = a.experts
     model = MoELM().to(dev)
     for blk in model.blocks:
         blk.attn.rope = RoPE(blk.attn.hd, a.seq, 10_000.0).to(dev)
@@ -137,7 +149,11 @@ def main():
     active = total - sum(p.numel() for p in model.parameters() if p.dim() > 1) * 0  # stored
     print(json.dumps({"stored_params": total}), flush=True)
     t0 = time.time()
+    global ROUTER_OPEN
+    ROUTER_OPEN = False
     for step in range(a.steps):
+        if step >= a.router_start:
+            ROUTER_OPEN = True
         X, Y = batch(tr, rng.integers(0, len(tr), a.batch), dev, a.seq)
         lg = model(X)
         loss = F.cross_entropy(lg.reshape(-1, 260), Y.reshape(-1)) + a.aux * model.aux

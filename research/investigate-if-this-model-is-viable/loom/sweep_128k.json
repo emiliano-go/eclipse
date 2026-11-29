@@ -1,0 +1,634 @@
+[
+  {
+    "cfg": {
+      "width": 8,
+      "slots_log2": 16,
+      "per_cue": 1
+    },
+    "hit_share": 0.6115,
+    "total_contrib_best": 0.29582,
+    "bands": {
+      "192-1K": {
+        "n": 53610,
+        "share": 0.4633,
+        "agree": 0.957,
+        "ce_base": 0.6125,
+        "gain_g90": 0.4089,
+        "best_g": 0.85,
+        "best_gain": 0.4141,
+        "contrib_best": 0.19185
+      },
+      "1K-4K": {
+        "n": 6364,
+        "share": 0.055,
+        "agree": 0.937,
+        "ce_base": 0.8518,
+        "gain_g90": 0.5024,
+        "best_g": 0.85,
+        "best_gain": 0.5127,
+        "contrib_best": 0.0282
+      },
+      "4K-16K": {
+        "n": 4677,
+        "share": 0.0404,
+        "agree": 0.937,
+        "ce_base": 0.9196,
+        "gain_g90": 0.578,
+        "best_g": 0.85,
+        "best_gain": 0.5869,
+        "contrib_best": 0.02372
+      },
+      "16K+": {
+        "n": 6104,
+        "share": 0.0528,
+        "agree": 0.928,
+        "ce_base": 1.3169,
+        "gain_g90": 0.9809,
+        "best_g": 0.85,
+        "best_gain": 0.9865,
+        "contrib_best": 0.05204
+      }
+    },
+    "host_seconds": 0.7
+  },
+  {
+    "cfg": {
+      "width": 8,
+      "slots_log2": 16,
+      "per_cue": 4
+    },
+    "hit_share": 0.8543,
+    "total_contrib_best": 0.368,
+    "bands": {
+      "192-1K": {
+        "n": 76270,
+        "share": 0.6591,
+        "agree": 0.941,
+        "ce_base": 0.545,
+        "gain_g90": 0.302,
+        "best_g": 0.7,
+        "best_gain": 0.3213,
+        "contrib_best": 0.21179
+      },
+      "1K-4K": {
+        "n": 7200,
+        "share": 0.0622,
+        "agree": 0.936,
+        "ce_base": 0.843,
+        "gain_g90": 0.49,
+        "best_g": 0.85,
+        "best_gain": 0.501,
+        "contrib_best": 0.03118
+      },
+      "4K-16K": {
+        "n": 5492,
+        "share": 0.0475,
+        "agree": 0.936,
+        "ce_base": 0.9875,
+        "gain_g90": 0.6421,
+        "best_g": 0.85,
+        "best_gain": 0.65,
+        "contrib_best": 0.03085
+      },
+      "16K+": {
+        "n": 9894,
+        "share": 0.0855,
+        "agree": 0.945,
+        "ce_base": 1.3766,
+        "gain_g90": 1.1014,
+        "best_g": 0.9,
+        "best_gain": 1.1014,
+        "contrib_best": 0.09418
+      }
+    },
+    "host_seconds": 0.8
+  },
+  {
+    "cfg": {
+      "width": 8,
+      "slots_log2": 20,
+      "per_cue": 1
+    },
+    "hit_share": 0.6205,
+    "total_contrib_best": 0.30379,
+    "bands": {
+      "192-1K": {
+        "n": 53798,
+        "share": 0.4649,
+        "agree": 0.957,
+        "ce_base": 0.6135,
+        "gain_g90": 0.41,
+        "best_g": 0.85,
+        "best_gain": 0.4152,
+        "contrib_best": 0.19306
+      },
+      "1K-4K": {
+        "n": 6409,
+        "share": 0.0554,
+        "agree": 0.938,
+        "ce_base": 0.8514,
+        "gain_g90": 0.5028,
+        "best_g": 0.85,
+        "best_gain": 0.5131,
+        "contrib_best": 0.02842
+      },
+      "4K-16K": {
+        "n": 4791,
+        "share": 0.0414,
+        "agree": 0.937,
+        "ce_base": 0.9255,
+        "gain_g90": 0.5821,
+        "best_g": 0.85,
+        "best_gain": 0.5909,
+        "contrib_best": 0.02447
+      },
+      "16K+": {
+        "n": 6806,
+        "share": 0.0588,
+        "agree": 0.927,
+        "ce_base": 1.3147,
+        "gain_g90": 0.9776,
+        "best_g": 0.85,
+        "best_gain": 0.9834,
+        "contrib_best": 0.05784
+      }
+    },
+    "host_seconds": 0.7
+  },
+  {
+    "cfg": {
+      "width": 8,
+      "slots_log2": 20,
+      "per_cue": 4
+    },
+    "hit_share": 0.8676,
+    "total_contrib_best": 0.3806,
+    "bands": {
+      "192-1K": {
+        "n": 76488,
+        "share": 0.661,
+        "agree": 0.941,
+        "ce_base": 0.5457,
+        "gain_g90": 0.303,
+        "best_g": 0.7,
+        "best_gain": 0.3222,
+        "contrib_best": 0.21297
+      },
+      "1K-4K": {
+        "n": 7249,
+        "share": 0.0626,
+        "agree": 0.936,
+        "ce_base": 0.8424,
+        "gain_g90": 0.4903,
+        "best_g": 0.85,
+        "best_gain": 0.5013,
+        "contrib_best": 0.03141
+      },
+      "4K-16K": {
+        "n": 5634,
+        "share": 0.0487,
+        "agree": 0.936,
+        "ce_base": 0.9957,
+        "gain_g90": 0.6452,
+        "best_g": 0.85,
+        "best_gain": 0.6533,
+        "contrib_best": 0.03181
+      },
+      "16K+": {
+        "n": 11024,
+        "share": 0.0953,
+        "agree": 0.945,
+        "ce_base": 1.3707,
+        "gain_g90": 1.0959,
+        "best_g": 0.9,
+        "best_gain": 1.0959,
+        "contrib_best": 0.10441
+      }
+    },
+    "host_seconds": 0.8
+  },
+  {
+    "cfg": {
+      "width": 8,
+      "slots_log2": 22,
+      "per_cue": 1
+    },
+    "hit_share": 0.6208,
+    "total_contrib_best": 0.30403,
+    "bands": {
+      "192-1K": {
+        "n": 53800,
+        "share": 0.465,
+        "agree": 0.957,
+        "ce_base": 0.6135,
+        "gain_g90": 0.41,
+        "best_g": 0.85,
+        "best_gain": 0.4152,
+        "contrib_best": 0.19306
+      },
+      "1K-4K": {
+        "n": 6410,
+        "share": 0.0554,
+        "agree": 0.938,
+        "ce_base": 0.8516,
+        "gain_g90": 0.5031,
+        "best_g": 0.85,
+        "best_gain": 0.5133,
+        "contrib_best": 0.02844
+      },
+      "4K-16K": {
+        "n": 4794,
+        "share": 0.0414,
+        "agree": 0.937,
+        "ce_base": 0.9254,
+        "gain_g90": 0.5822,
+        "best_g": 0.85,
+        "best_gain": 0.591,
+        "contrib_best": 0.02449
+      },
+      "16K+": {
+        "n": 6830,
+        "share": 0.059,
+        "agree": 0.927,
+        "ce_base": 1.3147,
+        "gain_g90": 0.9775,
+        "best_g": 0.85,
+        "best_gain": 0.9833,
+        "contrib_best": 0.05804
+      }
+    },
+    "host_seconds": 0.8
+  },
+  {
+    "cfg": {
+      "width": 8,
+      "slots_log2": 22,
+      "per_cue": 4
+    },
+    "hit_share": 0.868,
+    "total_contrib_best": 0.38098,
+    "bands": {
+      "192-1K": {
+        "n": 76490,
+        "share": 0.661,
+        "agree": 0.941,
+        "ce_base": 0.5457,
+        "gain_g90": 0.303,
+        "best_g": 0.7,
+        "best_gain": 0.3222,
+        "contrib_best": 0.21298
+      },
+      "1K-4K": {
+        "n": 7250,
+        "share": 0.0627,
+        "agree": 0.936,
+        "ce_base": 0.8426,
+        "gain_g90": 0.4906,
+        "best_g": 0.85,
+        "best_gain": 0.5016,
+        "contrib_best": 0.03143
+      },
+      "4K-16K": {
+        "n": 5637,
+        "share": 0.0487,
+        "agree": 0.936,
+        "ce_base": 0.9956,
+        "gain_g90": 0.6453,
+        "best_g": 0.85,
+        "best_gain": 0.6533,
+        "contrib_best": 0.03183
+      },
+      "16K+": {
+        "n": 11061,
+        "share": 0.0956,
+        "agree": 0.945,
+        "ce_base": 1.3705,
+        "gain_g90": 1.0958,
+        "best_g": 0.9,
+        "best_gain": 1.0958,
+        "contrib_best": 0.10475
+      }
+    },
+    "host_seconds": 0.9
+  },
+  {
+    "cfg": {
+      "width": 16,
+      "slots_log2": 16,
+      "per_cue": 1
+    },
+    "hit_share": 0.6099,
+    "total_contrib_best": 0.30758,
+    "bands": {
+      "192-1K": {
+        "n": 53030,
+        "share": 0.4583,
+        "agree": 0.969,
+        "ce_base": 0.6114,
+        "gain_g90": 0.4506,
+        "best_g": 0.85,
+        "best_gain": 0.4508,
+        "contrib_best": 0.20661
+      },
+      "1K-4K": {
+        "n": 7353,
+        "share": 0.0635,
+        "agree": 0.962,
+        "ce_base": 0.7206,
+        "gain_g90": 0.4932,
+        "best_g": 0.85,
+        "best_gain": 0.4949,
+        "contrib_best": 0.03145
+      },
+      "4K-16K": {
+        "n": 4994,
+        "share": 0.0432,
+        "agree": 0.963,
+        "ce_base": 0.7712,
+        "gain_g90": 0.5566,
+        "best_g": 0.85,
+        "best_gain": 0.5567,
+        "contrib_best": 0.02403
+      },
+      "16K+": {
+        "n": 5195,
+        "share": 0.0449,
+        "agree": 0.953,
+        "ce_base": 1.2445,
+        "gain_g90": 1.0133,
+        "best_g": 0.9,
+        "best_gain": 1.0133,
+        "contrib_best": 0.04549
+      }
+    },
+    "host_seconds": 0.7
+  },
+  {
+    "cfg": {
+      "width": 16,
+      "slots_log2": 16,
+      "per_cue": 4
+    },
+    "hit_share": 0.7362,
+    "total_contrib_best": 0.36226,
+    "bands": {
+      "192-1K": {
+        "n": 63763,
+        "share": 0.5511,
+        "agree": 0.962,
+        "ce_base": 0.5796,
+        "gain_g90": 0.4,
+        "best_g": 0.85,
+        "best_gain": 0.4037,
+        "contrib_best": 0.22247
+      },
+      "1K-4K": {
+        "n": 7973,
+        "share": 0.0689,
+        "agree": 0.96,
+        "ce_base": 0.7235,
+        "gain_g90": 0.4898,
+        "best_g": 0.85,
+        "best_gain": 0.4923,
+        "contrib_best": 0.03392
+      },
+      "4K-16K": {
+        "n": 5525,
+        "share": 0.0477,
+        "agree": 0.964,
+        "ce_base": 0.8308,
+        "gain_g90": 0.6198,
+        "best_g": 0.9,
+        "best_gain": 0.6198,
+        "contrib_best": 0.0296
+      },
+      "16K+": {
+        "n": 7930,
+        "share": 0.0685,
+        "agree": 0.965,
+        "ce_base": 1.2986,
+        "gain_g90": 1.113,
+        "best_g": 0.9,
+        "best_gain": 1.113,
+        "contrib_best": 0.07627
+      }
+    },
+    "host_seconds": 0.9
+  },
+  {
+    "cfg": {
+      "width": 16,
+      "slots_log2": 20,
+      "per_cue": 1
+    },
+    "hit_share": 0.6246,
+    "total_contrib_best": 0.32098,
+    "bands": {
+      "192-1K": {
+        "n": 53225,
+        "share": 0.46,
+        "agree": 0.969,
+        "ce_base": 0.6112,
+        "gain_g90": 0.45,
+        "best_g": 0.85,
+        "best_gain": 0.4503,
+        "contrib_best": 0.20711
+      },
+      "1K-4K": {
+        "n": 7473,
+        "share": 0.0646,
+        "agree": 0.962,
+        "ce_base": 0.7187,
+        "gain_g90": 0.4923,
+        "best_g": 0.85,
+        "best_gain": 0.494,
+        "contrib_best": 0.03191
+      },
+      "4K-16K": {
+        "n": 5210,
+        "share": 0.045,
+        "agree": 0.962,
+        "ce_base": 0.7766,
+        "gain_g90": 0.5594,
+        "best_g": 0.85,
+        "best_gain": 0.5596,
+        "contrib_best": 0.0252
+      },
+      "16K+": {
+        "n": 6362,
+        "share": 0.055,
+        "agree": 0.953,
+        "ce_base": 1.2688,
+        "gain_g90": 1.0324,
+        "best_g": 0.9,
+        "best_gain": 1.0324,
+        "contrib_best": 0.05676
+      }
+    },
+    "host_seconds": 0.8
+  },
+  {
+    "cfg": {
+      "width": 16,
+      "slots_log2": 20,
+      "per_cue": 4
+    },
+    "hit_share": 0.7569,
+    "total_contrib_best": 0.3837,
+    "bands": {
+      "192-1K": {
+        "n": 63983,
+        "share": 0.553,
+        "agree": 0.962,
+        "ce_base": 0.5795,
+        "gain_g90": 0.3995,
+        "best_g": 0.85,
+        "best_gain": 0.4032,
+        "contrib_best": 0.22298
+      },
+      "1K-4K": {
+        "n": 8099,
+        "share": 0.07,
+        "agree": 0.96,
+        "ce_base": 0.7212,
+        "gain_g90": 0.4888,
+        "best_g": 0.85,
+        "best_gain": 0.4912,
+        "contrib_best": 0.03438
+      },
+      "4K-16K": {
+        "n": 5776,
+        "share": 0.0499,
+        "agree": 0.963,
+        "ce_base": 0.8386,
+        "gain_g90": 0.6261,
+        "best_g": 0.9,
+        "best_gain": 0.6261,
+        "contrib_best": 0.03125
+      },
+      "16K+": {
+        "n": 9727,
+        "share": 0.0841,
+        "agree": 0.965,
+        "ce_base": 1.3198,
+        "gain_g90": 1.1311,
+        "best_g": 0.9,
+        "best_gain": 1.1311,
+        "contrib_best": 0.09509
+      }
+    },
+    "host_seconds": 0.9
+  },
+  {
+    "cfg": {
+      "width": 16,
+      "slots_log2": 22,
+      "per_cue": 1
+    },
+    "hit_share": 0.6254,
+    "total_contrib_best": 0.32178,
+    "bands": {
+      "192-1K": {
+        "n": 53242,
+        "share": 0.4601,
+        "agree": 0.969,
+        "ce_base": 0.6112,
+        "gain_g90": 0.45,
+        "best_g": 0.85,
+        "best_gain": 0.4502,
+        "contrib_best": 0.20716
+      },
+      "1K-4K": {
+        "n": 7486,
+        "share": 0.0647,
+        "agree": 0.962,
+        "ce_base": 0.7198,
+        "gain_g90": 0.4929,
+        "best_g": 0.85,
+        "best_gain": 0.4947,
+        "contrib_best": 0.032
+      },
+      "4K-16K": {
+        "n": 5225,
+        "share": 0.0452,
+        "agree": 0.962,
+        "ce_base": 0.7771,
+        "gain_g90": 0.5605,
+        "best_g": 0.85,
+        "best_gain": 0.5606,
+        "contrib_best": 0.02532
+      },
+      "16K+": {
+        "n": 6418,
+        "share": 0.0555,
+        "agree": 0.952,
+        "ce_base": 1.2707,
+        "gain_g90": 1.0331,
+        "best_g": 0.9,
+        "best_gain": 1.0331,
+        "contrib_best": 0.0573
+      }
+    },
+    "host_seconds": 0.8
+  },
+  {
+    "cfg": {
+      "width": 16,
+      "slots_log2": 22,
+      "per_cue": 4
+    },
+    "hit_share": 0.7582,
+    "total_contrib_best": 0.38502,
+    "bands": {
+      "192-1K": {
+        "n": 64001,
+        "share": 0.5531,
+        "agree": 0.962,
+        "ce_base": 0.5795,
+        "gain_g90": 0.3995,
+        "best_g": 0.85,
+        "best_gain": 0.4032,
+        "contrib_best": 0.22303
+      },
+      "1K-4K": {
+        "n": 8112,
+        "share": 0.0701,
+        "agree": 0.96,
+        "ce_base": 0.7223,
+        "gain_g90": 0.4893,
+        "best_g": 0.85,
+        "best_gain": 0.4918,
+        "contrib_best": 0.03448
+      },
+      "4K-16K": {
+        "n": 5794,
+        "share": 0.0501,
+        "agree": 0.963,
+        "ce_base": 0.8395,
+        "gain_g90": 0.6275,
+        "best_g": 0.9,
+        "best_gain": 0.6275,
+        "contrib_best": 0.03142
+      },
+      "16K+": {
+        "n": 9821,
+        "share": 0.0849,
+        "agree": 0.965,
+        "ce_base": 1.3214,
+        "gain_g90": 1.1322,
+        "best_g": 0.9,
+        "best_gain": 1.1322,
+        "contrib_best": 0.09609
+      }
+    },
+    "block": {
+      "n": 87728,
+      "mean_accept": 31.7,
+      "median_accept": 28,
+      "frac_ge_8": 0.779,
+      "frac_ge_16": 0.654,
+      "frac_ge_32": 0.469
+    },
+    "host_seconds": 1.4
+  }
+]
