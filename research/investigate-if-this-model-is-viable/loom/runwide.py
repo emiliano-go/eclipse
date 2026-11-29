@@ -29,7 +29,20 @@ sys.path.insert(0, "/home/eclipse/Documents/GitHub/eclipse/src")
 sys.path.insert(0, "/home/eclipse/Documents/GitHub/research/investigate-if-this-model-is-viable/loom")
 from byte_agent.shards import TargetDataset  # noqa: E402
 from v6 import Loom6, PersistentIndex  # noqa: E402
+from v2 import SharedPool  # noqa: E402
 from runv4 import ARMS, plant_random_repeats  # noqa: E402
+
+# bench_arms.py prices each organ in seconds per step at d=256: the shared
+# pool alone is 0.82 of 1.45 s (57%), where it is a 3.1M-parameter dense
+# expert stack evaluated once per layer. "lean" drops the organ set and
+# trains 2.4x more bytes in the same clock; "smallmoe" keeps routing but
+# pays a quarter of the expert compute. Which of the three is better per
+# second is a measurement, not a preference.
+ARM_OVERRIDES = {
+    "full": {},
+    "lean": dict(levels=0, use_index=False, exact_every=0, zp=False, moe=False),
+    "smallmoe": dict(levels=0, use_index=False, exact_every=0, zp=False),
+}
 
 dev = "cuda"
 
@@ -47,8 +60,10 @@ def main():
     ap.add_argument("--minutes", type=float, default=60.0)
     ap.add_argument("--eval_every", type=int, default=2000)
     ap.add_argument("--pc_weight", type=float, default=0.1)
+    ap.add_argument("--distill", type=float, default=0.0)
     ap.add_argument("--repeat_frac", type=float, default=0.3)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--arm", default="full", choices=sorted(ARM_OVERRIDES))
     ap.add_argument("--out", default="/data/ornith-byte/loom9_d192.pt")
     ap.add_argument("--log", default=None)
     a = ap.parse_args()
@@ -56,12 +71,25 @@ def main():
     torch.manual_seed(a.seed)
     np.random.seed(a.seed)
     rng = np.random.default_rng(a.seed)
+    if a.distill > 0.0 and a.repeat_frac > 0.0:
+        # plant_random_repeats rewrites the bytes, and the stored teacher
+        # distribution describes the bytes that were there before. Mixing the
+        # two scores planted spans against targets for text that is no longer
+        # in the document, so the soft loss would be quietly wrong.
+        raise SystemExit("--distill needs --repeat_frac 0.0: planted repeats "
+                         "invalidate the stored teacher targets")
 
     tr = TargetDataset("/data/ornith-byte/targets/train-full", seq_len=1024)
     va = TargetDataset("/data/ornith-byte/targets/val-full", seq_len=1024)
 
     heads = max(1, a.d // 32)
-    model = Loom6(d=a.d, layers=a.layers, heads=heads, tile=a.tile, **ARMS["full"]).to(dev)
+    arm = dict(ARMS["full"])
+    arm.update(ARM_OVERRIDES[a.arm])
+    model = Loom6(d=a.d, layers=a.layers, heads=heads, tile=a.tile, **arm).to(dev)
+    if a.arm == "smallmoe":
+        # keep the routed-expert path, pay a quarter of its arithmetic: two
+        # experts with a 2d hidden instead of four with 4d.
+        model.pool = SharedPool(a.d, a.layers, experts=2, hidden=2 * a.d).to(dev)
     nparam = sum(p.numel() for p in model.parameters())
     pidx = PersistentIndex(table_bits=18, d=a.d, device=dev)
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=0.01)
@@ -75,6 +103,7 @@ def main():
 
     emit({"stage": "init", "d": a.d, "heads": heads, "layers": a.layers,
           "params": nparam, "tile": a.tile, "batch": a.batch, "accum": a.accum,
+          "arm": a.arm, "overrides": ARM_OVERRIDES[a.arm],
           "effective_bytes_per_step": a.batch * 1024 * a.accum,
           "lr": a.lr, "steps_budget": a.steps, "minutes_budget": a.minutes})
 
@@ -104,9 +133,18 @@ def main():
             g["lr"] = lr * (0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * frac)))
         opt.zero_grad(set_to_none=True)
         ce_acc = 0.0
+        soft_acc = 0.0
         for _ in range(a.accum):
             docs = rng.integers(0, len(tr), a.batch)
-            ids = torch.stack([torch.as_tensor(tr[int(i)][0])[:1024] for i in docs])
+            items = [tr[int(i)] for i in docs]
+            ids = torch.stack([torch.as_tensor(it[0])[:1024] for it in items])
+            soft = None
+            if a.distill > 0.0:
+                # targets[t] is the teacher's distribution for the byte at t+1,
+                # which is exactly what the logit at position t is asked for.
+                soft = torch.from_numpy(
+                    np.stack([np.asarray(it[1], dtype=np.float32)[:1024] for it in items])
+                ).to(dev)
             ids = plant_random_repeats(ids, rng, a.repeat_frac).to(dev)
             ids_cpu = ids.cpu()
             with torch.autocast("cuda", dtype=torch.bfloat16):
@@ -114,22 +152,31 @@ def main():
                 lg, bank_reads = out if isinstance(out, tuple) else (out, [])
                 ce = F.cross_entropy(lg[:, :-1].reshape(-1, 260).float(),
                                      ids[:, 1:].reshape(-1))
-                loss = ce / a.accum
+                train_term = ce
+                if soft is not None:
+                    logp = F.log_softmax(lg[:, :-1].float(), dim=-1)
+                    soft_ce = -(soft[:, :-1] * logp).sum(-1).mean()
+                    train_term = (1.0 - a.distill) * ce + a.distill * soft_ce
+                    soft_acc += float(soft_ce.detach())
+                loss = train_term / a.accum
                 if bank_reads:
                     try:
                         loss = loss + a.pc_weight * model.predictive_coding_loss(bank_reads) / a.accum
                     except Exception:
                         pass
             loss.backward()
-            ce_acc += float(ce)
+            ce_acc += float(ce.detach())
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         opt.step()
         st += 1
         if st % 50 == 0:
             el = time.time() - t0
-            emit({"stage": "train", "step": st, "ce": round(ce_acc / a.accum, 4),
-                  "elapsed_s": round(el), "kb_per_s": round(st * a.batch * 1024 * a.accum / el / 1000, 1),
-                  "mb_seen": round(st * a.batch * 1024 * a.accum / 1e6, 1)})
+            rec = {"stage": "train", "step": st, "ce": round(ce_acc / a.accum, 4),
+                   "elapsed_s": round(el), "kb_per_s": round(st * a.batch * 1024 * a.accum / el / 1000, 1),
+                   "mb_seen": round(st * a.batch * 1024 * a.accum / 1e6, 1)}
+            if a.distill > 0.0:
+                rec["soft_ce"] = round(soft_acc / a.accum, 4)
+            emit(rec)
         if st % a.eval_every == 0:
             ce_v = eval_ce()
             emit({"stage": "eval", "step": st, "val_ce": round(ce_v, 4),
