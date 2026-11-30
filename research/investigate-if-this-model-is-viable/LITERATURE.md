@@ -76,6 +76,11 @@ Three things fall out of this table, and they are the strongest result so far:
 Control CE at the near bin: 2.5879 (gist) and 2.6076 (state) against 1.5950
 (byte). The byte store does not perturb the copy, it resolves it.
 
+Rerun on 12 windows (49,140 positions) reproduces it within noise: near
+−1.0423 (n=1,588), far −1.5410 (n=6,487), older −1.4010 (n=130), none +0.0000
+(n=40,851), overall −0.2408. Per-window means: −0.2408 ± 0.0103 (SD 0.0358,
+range −0.292 to −0.175, all twelve negative). Not a single-slice artifact.
+
 ### Retrieval is not the problem
 
 `/tmp/handoff_oracle.py` — pure lookup, no model, 0.6 s:
