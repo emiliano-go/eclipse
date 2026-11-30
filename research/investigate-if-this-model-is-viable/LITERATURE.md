@@ -32,11 +32,13 @@ distance, control = `p1w4032full2.pt`.
 | gist (control) | — | 12,286,996 | +0.000 | −0.145 | −0.179 | −0.102 |
 | `state` | read after block 2, gated on the hidden state | 12,353,046 | +0.000 | **−0.065** | **−0.078** | **−0.070** |
 | `byte` | table stores the byte, mixed at output logits | 12,303,605 | **+1.836** | **+2.017** | **+1.805** | **+1.662** |
-| `statebyte` | both of the above | 12,369,655 | *pending* | *pending* | *pending* | *pending* |
+| `statebyte` | both of the above | 12,369,655 | **+1.737** | **+1.911** | **+1.819** | **+1.647** |
 
 Positive = log p is *higher* with the index than without. The sign flips: `state`
 halves the harm, `byte` turns it into a gain (SE 0.54–0.69, 17/17 probes move,
-max|Δlogit| 29–32).
+max|Δlogit| 29–32). `statebyte` lands within noise of `byte` (SE 0.61–0.69), so
+the state gate adds nothing once the payload is the byte itself: the payload was
+the whole problem, and the read/gate refinements are decoration on top of it.
 
 Plain val CE over the same 20-minute budget from the same checkpoint:
 
@@ -45,8 +47,12 @@ Plain val CE over the same 20-minute budget from the same checkpoint:
 | gist (control) | 0.4046 | 720 |
 | `state` | 0.4032 | 729 |
 | `byte` | **0.3769** | 703 |
+| `statebyte` | 0.3807 | 648 |
 
-0.028 nats for 16.6K extra params, with fewer steps than either rival.
+0.028 nats for 16.6K extra params, with fewer steps than either rival. Adding the
+state gate on top costs 0.0038 nats for 66K more params, on 55 fewer steps —
+inside the range where the parameter count alone would explain it, but certainly
+not an improvement.
 
 ### The split that decides it: retrieval, not dependency
 
